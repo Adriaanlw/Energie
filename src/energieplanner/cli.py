@@ -140,7 +140,8 @@ def opdracht_vandaag(ctx: Context, args, alleen_nu: bool = False) -> int:
         elif n.kss < 5 and nu < v.bedtijd:
             print(f"Alert tot je bedtijd (~{v.bedtijd:%H:%M}).")
         if n.kss >= 7:
-            print("Let op: rijd nu liever geen auto; je reactievermogen is merkbaar verminderd.")
+            print("Let op: je reactievermogen is nu merkbaar verminderd; extra voorzichtig in het verkeer, "
+                  "en geen belangrijke beslissingen als het kan wachten.")
         if n.slaperig_vanaf:
             verw, vroeg, laat = n.slaperig_vanaf
             print(f"Erg slaperig vanaf ongeveer {verw:%H:%M}  (tussen {vroeg:%H:%M} en {laat:%H:%M})")
