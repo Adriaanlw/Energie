@@ -40,12 +40,20 @@ class Instellingen:
     vrije_dagen: list[int] = field(default_factory=lambda: [5, 6])  # 0=ma ... 6=zo
     wektijd: Optional[str] = None  # vast wekmoment "07:00"; None = je gewoonte
     middagdip: bool = True
-    # Agenda: "mac" (Apple Agenda via EventKit), een iCal-link/.ics-pad, of None
+    # Agenda: "helder" (je agenda in Helder, alleen lezen), "mac" (Apple Agenda: alleen de
+    # agenda's in agenda_kalenders), een iCal-link/.ics-pad, of None
     agenda: Optional[str] = None
-    agenda_kalenders: list[str] = field(default_factory=list)  # leeg = alle (alleen "mac")
+    agenda_kalenders: list[str] = field(default_factory=list)  # "mac": alleen deze; leeg = géén
+    helder_url: Optional[str] = None  # https://xxxx.supabase.co (zoals in Helder > Gegevens)
+    helder_sleutel: Optional[str] = None  # de publishable/anon key (bedoeld om in een app te staan)
+    helder_email: Optional[str] = None
+    helder_spaces: list[str] = field(default_factory=list)  # leeg = alle spaces in Helder
     agenda_negeer: list[str] = field(default_factory=lambda: ["verjaardag", "herinnering"])
     voorbereiding_min: int = 60  # tijd tussen opstaan en je eerste afspraak (incl. reizen)
     herinneringen: bool = True  # meldingen voor licht, koffie, dimmen, bedtijd en fasen
+    menubalk: str = "bolletje+cijfer"  # "bolletje", "bolletje+cijfer", "cijfer"; + ",tijd" = hoe lang nog
+    wekker_op_vrije_dagen: Optional[bool] = None  # uit de vragenlijst: dan telt alleen vakantie als 'vrij'
+    vragenlijst: dict = field(default_factory=dict)  # rMEQ-antwoorden en score
     kalibratie: dict = field(default_factory=dict)
 
     @property

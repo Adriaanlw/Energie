@@ -341,6 +341,49 @@ def opdracht_kalibreer(ctx: Context, args) -> int:
     return 0
 
 
+def opdracht_helder(inst: cfg.Instellingen, map_: Path, args) -> int:
+    """Helder koppelen (alleen lezen): inlogmail, link uit de mail, herstelsleutel, test."""
+    import getpass
+
+    from .helder import HelderKoppeling, naar_verplichtingen, wis_geheimen
+
+    if args.stap == "ontkoppel":
+        wis_geheimen(cfg.data_map())
+        cfg.wijzig(lambda i: setattr(i, "agenda", None if i.agenda == "helder" else i.agenda), map_)
+        print("Helder ontkoppeld; sleutels verwijderd uit de sleutelhanger.")
+        return 0
+    if args.stap == "mail":
+        if not (args.url and args.sleutel and args.email):
+            return _fout("geef --url, --sleutel en --email (zoals in Helder > Gegevens > Synchroniseren)")
+
+        def zet(i):
+            i.helder_url, i.helder_sleutel, i.helder_email = args.url.rstrip("/"), args.sleutel, args.email
+
+        inst = cfg.wijzig(zet, map_)
+        HelderKoppeling(inst.helder_url, inst.helder_sleutel, cfg.data_map()).stuur_inlogmail(inst.helder_email)
+        print("Inlogmail verstuurd. Kopieer de link uit de mail (niet aantikken) en geef:")
+        print('  energieplanner helder link "<de link>"')
+        return 0
+    if not (inst.helder_url and inst.helder_sleutel):
+        return _fout("eerst: energieplanner helder mail --url ... --sleutel ... --email ...")
+    k = HelderKoppeling(inst.helder_url, inst.helder_sleutel, cfg.data_map())
+    if args.stap == "link":
+        k.bevestig(inst.helder_email or "", args.waarde or input("Link of code uit de mail: "))
+        print("Ingelogd. Nu je herstelsleutel: energieplanner helder herstelsleutel")
+        return 0
+    if args.stap == "herstelsleutel":
+        k.zet_herstelsleutel(args.waarde or getpass.getpass("Herstelsleutel (wordt niet getoond of bewaard): "))
+        cfg.wijzig(lambda i: setattr(i, "agenda", "helder"), map_)
+        print("Gekoppeld. Energie leest voortaan je afspraken uit Helder (alleen lezen).")
+    vandaag = datetime.now(inst.tz).date()
+    v = naar_verplichtingen(k.afspraken(), inst.tz, vandaag, vandaag + timedelta(days=14), inst.helder_spaces,
+                            inst.agenda_negeer)
+    print(f"Afspraken met een tijd in de komende 2 weken: {len(v)}")
+    for x in v[:8]:
+        print(f"  {x.start:%a %d-%m %H:%M}  {x.titel}")
+    return 0
+
+
 def opdracht_voel(inst: cfg.Instellingen, map_: Path, args) -> int:
     from .model import KSS_OMSCHRIJVING
 
@@ -447,12 +490,18 @@ def maak_parser() -> argparse.ArgumentParser:
     s.add_argument("--terug", type=datum)
     s.add_argument("--voorbereiden", type=_tussen(0, 3), default=2, help="dagen vooraf al schuiven (0-3, standaard 2)")
     sub.add_parser("kalibreer", help="model persoonlijk maken met camera en eigen inschattingen")
+    s = sub.add_parser("helder", help="je agenda uit Helder koppelen (alleen lezen)")
+    s.add_argument("stap", choices=["mail", "link", "herstelsleutel", "test", "ontkoppel"])
+    s.add_argument("waarde", nargs="?", help="de link uit de mail, of je herstelsleutel")
+    s.add_argument("--url")
+    s.add_argument("--sleutel")
+    s.add_argument("--email")
     s = sub.add_parser("voel", help="geef aan hoe slaperig je je nu voelt (KSS 1-9)")
     s.add_argument("kss", type=int, choices=range(1, 10), metavar="KSS",
                    help="1 = extreem alert, 5 = niet alert/niet slaperig, 9 = vecht tegen de slaap")
     s = sub.add_parser("instellen", help="instellingen wijzigen")
     s.add_argument("--slaapbron", help="bestand of map met slaapexport")
-    s.add_argument("--agenda", help="'mac', een iCal-link of .ics-bestand, of 'geen'")
+    s.add_argument("--agenda", help="'helder', 'mac' (met --kalenders), een iCal-link of .ics-bestand, of 'geen'")
     s.add_argument("--kalenders", help="alleen deze agenda's (komma's), bijv. Werk,Studie")
     s.add_argument("--voorbereiding", type=int, help="minuten tussen opstaan en eerste afspraak")
     s.add_argument("--wektijd", help="vast wekmoment, bijv. 07:00 (of 'geen')")
@@ -476,6 +525,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         return opdracht_instellen(inst, map_, args)
     if opdracht == "voel":
         return opdracht_voel(inst, map_, args)
+    if opdracht == "helder":
+        try:
+            return opdracht_helder(inst, map_, args)
+        except (ValueError, RuntimeError) as e:
+            return _fout(str(e))
     if not hasattr(args, "datum"):
         args.datum = None
     if not hasattr(args, "tijd"):

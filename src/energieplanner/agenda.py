@@ -125,10 +125,12 @@ def laad_mac_agenda(
 
     store = EventKit.EKEventStore.alloc().init()
 
-    gekozen = None
     namen = set(kalenders)
-    if namen:
-        gekozen = [k for k in store.calendarsForEntityType_(EventKit.EKEntityTypeEvent) if k.title() in namen]
+    if not namen:
+        return []  # nooit alle agenda's: alleen wat je zelf hebt aangevinkt
+    gekozen = [k for k in store.calendarsForEntityType_(EventKit.EKEntityTypeEvent) if k.title() in namen]
+    if not gekozen:
+        return []
     begin = datetime.combine(van, time(0), tz)
     eind = datetime.combine(tot + timedelta(days=1), time(0), tz)
     pred = store.predicateForEventsWithStartDate_endDate_calendars_(
@@ -149,6 +151,16 @@ def laad_mac_agenda(
         start = datetime.fromtimestamp(ev.startDate().timeIntervalSince1970(), tz)
         uit.append(Verplichting(start, titel))
     return sorted(uit, key=lambda v: v.start)
+
+
+def mac_agendanamen() -> list[str]:
+    """Namen van je agenda's in Apple Agenda (om te kiezen welke meetellen)."""
+    if agenda_toegang(vragen=False) is not True:
+        return []
+    import EventKit  # type: ignore
+
+    store = EventKit.EKEventStore.alloc().init()
+    return sorted({str(k.title()) for k in store.calendarsForEntityType_(EventKit.EKEntityTypeEvent)})
 
 
 def eerste_per_dag(verplichtingen: list[Verplichting], tot_uur: int = 14) -> dict[date, Verplichting]:

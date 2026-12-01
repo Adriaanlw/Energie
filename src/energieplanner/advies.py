@@ -119,7 +119,8 @@ def dagadvies(
             "Twee goede lengtes: (1) kort, 10-20 minuten: je komt nog niet in diepe slaap, dus je bent direct fris "
             "(Brooks & Lack 2006); (2) een volle slaapcyclus van ~90 minuten: je wordt wakker uit lichte slaap, "
             "maar het haalt meer slaapdruk weg voor de nacht, dus alleen als je bedtijd ver genoeg weg is of je "
-            "slaapschuld hebt. Vermijd 30-60 minuten: dan word je uit diepe slaap gewekt en ben je een tijd suf. "
+            "slaapschuld hebt. Langer dan ~90 minuten liever niet (dan begin je aan een tweede cyclus). "
+            "30-60 minuten mag ook, maar dan word je vaak uit diepe slaap gewekt en ben je 15-30 minuten suf. "
             "Het model rekent een gemeten dutje automatisch mee in je slaapdruk. "
             "Geen dutje? 10-20 minuten buiten wandelen helpt ook.",
             REDELIJK,

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energie</title>
+<style>
+:root{
+  --bg:#f2f2f7; --kaart:#ffffff; --tekst:#1c1c1e; --zacht:#6e6e73; --lijn:#e5e5ea; --vlak:#f2f2f7;
+  --groen:#34c759; --geel:#ffcc00; --oranje:#ff9500; --rood:#ff3b30; --blauw:#007aff; --paars:#5856d6;
+  --schaduw:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#000000; --kaart:#1c1c1e; --tekst:#f5f5f7; --zacht:#98989d; --lijn:#2c2c2e; --vlak:#2c2c2e;
+  --groen:#30d158; --geel:#ffd60a; --oranje:#ff9f0a; --rood:#ff453a; --blauw:#0a84ff; --paars:#5e5ce6;
+  --schaduw:none;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tekst);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:980px;margin:0 auto;padding:28px 20px 60px}
+header{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px}
+h1{font:700 34px/1.1 -apple-system,"SF Pro Display",sans-serif;letter-spacing:-.02em;margin:0}
+.datum{color:var(--zacht);font-weight:500}
+.raster{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+.kaart{background:var(--kaart);border-radius:20px;padding:20px;box-shadow:var(--schaduw)}
+.k12{grid-column:span 12}.k8{grid-column:span 8}.k6{grid-column:span 6}.k4{grid-column:span 4}
+@media (max-width:820px){.k8,.k6,.k4{grid-column:span 12}}
+h2{font:600 13px/1 -apple-system,sans-serif;text-transform:uppercase;letter-spacing:.06em;color:var(--zacht);margin:0 0 14px}
+.held{display:flex;gap:22px;align-items:center}
+.ring{width:118px;height:118px;flex:none;position:relative}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring .getal{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ring .getal b{font:700 40px/1 -apple-system,"SF Pro Rounded",sans-serif}
+.ring .getal span{font-size:11px;color:var(--zacht);margin-top:2px}
+.niveau{font:700 26px/1.15 -apple-system,"SF Pro Display",sans-serif;letter-spacing:-.01em}
+.sub{color:var(--zacht);margin-top:4px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--vlak);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:500;margin:10px 6px 0 0}
+.stip{width:8px;height:8px;border-radius:50%;display:inline-block}
+.grafiek svg{width:100%;height:210px;display:block}
+.as{fill:var(--zacht);font-size:11px}
+.fasenbalk{display:flex;height:8px;border-radius:4px;overflow:hidden;margin-top:6px}
+.legende{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:10px;font-size:12px;color:var(--zacht)}
+.knoppen{display:flex;flex-wrap:wrap;gap:8px}
+button,select,input{font:inherit;color:inherit}
+.knop{border:0;background:var(--vlak);border-radius:12px;padding:9px 13px;cursor:pointer;font-weight:500}
+.knop:hover{filter:brightness(.96)}
+.knop.blauw{background:var(--blauw);color:#fff}
+.kss{display:grid;grid-template-columns:repeat(9,1fr);gap:6px}
+.kss button{border:0;border-radius:10px;padding:10px 0;font-weight:700;cursor:pointer;color:#fff}
+.klein{font-size:12px;color:var(--zacht)}
+.lijst{list-style:none;margin:0;padding:0}
+.lijst li{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--lijn);cursor:pointer}
+.lijst li:first-child{border-top:0}
+.lijst .tijd{font-variant-numeric:tabular-nums;font-weight:600;width:46px;flex:none}
+.lijst .lang{display:none;color:var(--zacht);font-size:13px;margin-top:4px}
+.lijst li.open .lang{display:block}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td{padding:8px 4px;border-top:1px solid var(--lijn);vertical-align:top}
+tr:first-child td{border-top:0}
+.groot{font:700 28px/1.1 -apple-system,"SF Pro Rounded",sans-serif}
+.vraag{margin:12px 0 6px;font-weight:600}
+.opties{display:flex;flex-wrap:wrap;gap:6px}
+.opties label{background:var(--vlak);border-radius:10px;padding:7px 10px;cursor:pointer;font-size:13px}
+.opties input{display:none}
+.opties input:checked+span{color:var(--blauw);font-weight:700}
+input[type=text],input[type=password],select{background:var(--vlak);border:0;border-radius:10px;padding:9px 11px;width:100%;margin:4px 0}
+.melding{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tekst);color:var(--bg);padding:10px 16px;border-radius:12px;opacity:0;transition:opacity .25s;pointer-events:none}
+.melding.toon{opacity:.95}
+.balk{height:8px;background:var(--vlak);border-radius:4px;overflow:hidden;margin:6px 0 2px}
+.balk i{display:block;height:100%;background:var(--blauw)}
+details summary{cursor:pointer;font-weight:600;margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Energie</h1><div class="datum" id="datum"></div></header>
+  <div class="raster">
+    <section class="kaart k8" id="nu"></section>
+    <section class="kaart k4" id="acties">
+      <h2>Hoe voel je je?</h2>
+      <div class="kss" id="kssknoppen"></div>
+      <div class="klein" style="margin-top:6px">1 = extreem alert · 5 = niet alert, niet slaperig · 9 = vecht tegen de slaap</div>
+      <h2 style="margin-top:18px">Snel noteren</h2>
+      <div class="knoppen">
+        <select id="koffiesoort" style="width:auto"></select><button class="knop" id="koffie">+ Cafeïne</button>
+      </div>
+      <div class="klein" style="margin-top:12px">Dutje net gedaan:</div>
+      <div class="knoppen" style="margin-top:4px;display:grid;grid-template-columns:repeat(5,1fr)" id="dutjes"></div>
+      <div class="knoppen" style="margin-top:8px"><button class="knop blauw" id="pvt">Reactietest (3 min)</button></div>
+    </section>
+    <section class="kaart k12 grafiek" id="curve"></section>
+    <section class="kaart k6" id="advies"></section>
+    <section class="kaart k6" id="ritme"></section>
+    <section class="kaart k4" id="slaap"></section>
+    <section class="kaart k4" id="chrono"></section>
+    <section class="kaart k4" id="persoonlijk"></section>
+    <section class="kaart k12" id="agenda"></section>
+  </div>
+</main>
+<div class="melding" id="melding"></div>
+<script>
+const KLEUR = {"alert":"var(--groen)","neutraal":"var(--geel)","slaperig":"var(--oranje)","zeer slaperig":"var(--rood)"};
+const KLEUR_KSS = k => k < 4.5 ? "var(--groen)" : k < 5.5 ? "var(--geel)" : k < 6.5 ? "var(--oranje)" : "var(--rood)";
+const NAAM = {"tweede wind":"tweede wind","slaapinertie":"opstarten na slaap"};
+const $ = s => document.querySelector(s);
+const uu = iso => iso ? iso.slice(11,16) : "--:--";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let data = null;
+
+function melding(t){ const m=$("#melding"); m.textContent=t; m.classList.add("toon"); setTimeout(()=>m.classList.remove("toon"),2600); }
+async function post(pad, body){
+  const r = await fetch(pad,{method:"POST",headers:{"Content-Type":"application/json","X-Energie":"1"},body:JSON.stringify(body)});
+  const j = await r.json(); melding(j.tekst || j.fout || (j.ok ? "Opgeslagen" : "Mislukt")); laad(); return j;
+}
+
+function toonNu(d){
+  const n=d.nu, k=n.kss, kleur=KLEUR[n.niveau]||"var(--zacht)", frac=(10-k)/9;
+  const bron = n.bron==="camera" ? "gemeten door de camera" : "voorspeld" + (n.camera ? " · camera: "+n.camera : "");
+  let regel="";
+  if (n.na_bedtijd) regel = `Na je bedtijd (${uu(d.dag.bedtijd)}). Dim het licht en ga slapen.`;
+  else if (n.alert_vanaf) regel = `Net wakker; alert vanaf ~${uu(n.alert_vanaf)}`;
+  else if (n.alert_tot) regel = `Alert tot ~${uu(n.alert_tot[0])} <span class="klein">(${uu(n.alert_tot[1])}–${uu(n.alert_tot[2])})</span>`;
+  else if (k < 5) regel = `Alert tot je bedtijd (~${uu(d.dag.bedtijd)})`;
+  $("#nu").innerHTML = `<h2>Nu</h2><div class="held">
+    <div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--vlak)" stroke-width="12"/>
+      <circle cx="60" cy="60" r="52" fill="none" stroke="${kleur}" stroke-width="12" stroke-linecap="round"
+        stroke-dasharray="${(frac*326.7).toFixed(1)} 400"/></svg>
+      <div class="getal"><b>${k.toFixed(0)}</b><span>KSS</span></div></div>
+    <div><div class="niveau" style="color:${kleur}">${esc(n.niveau[0].toUpperCase()+n.niveau.slice(1))}</div>
+      <div class="sub">${esc(n.omschrijving)} · ${esc(bron)}</div>
+      ${n.fase && !n.na_bedtijd ? `<span class="chip"><i class="stip" style="background:var(--blauw)"></i>${esc(NAAM[n.fase]||n.fase)} tot ${uu(n.fase_tot)}</span>` : ""}
+      ${regel ? `<span class="chip">${regel}</span>` : ""}
+      ${n.fase_uitleg && !n.na_bedtijd ? `<div class="klein" style="margin-top:10px">${esc(n.fase_uitleg)}</div>` : ""}
+    </div></div>`;
+}
+
+function toonCurve(d){
+  const c=d.dag.curve; if(!c.length) return;
+  const W=940,H=190,L=34,R=8,T=10,B=24, t0=Date.parse(c[0].t), t1=Date.parse(c[c.length-1].t);
+  const x=t=>L+(Date.parse(t)-t0)/(t1-t0)*(W-L-R), y=k=>T+(k-1)/8*(H-T-B);
+  let pad=`M${x(c[0].t)},${y(c[0].kss)}`; c.forEach(p=>pad+=` L${x(p.t).toFixed(1)},${y(p.kss).toFixed(1)}`);
+  const vlak=pad+` L${x(c[c.length-1].t)},${H-B} L${x(c[0].t)},${H-B} Z`;
+  const stops=[[1,"--groen"],[4.5,"--groen"],[5.5,"--geel"],[6.5,"--oranje"],[9,"--rood"]]
+    .map(([k,v])=>`<stop offset="${((k-1)/8*100).toFixed(0)}%" stop-color="var(${v})"/>`).join("");
+  let uren=""; for(let t=Math.ceil(t0/36e5)*36e5;t<=t1;t+=2*36e5){const xx=L+(t-t0)/(t1-t0)*(W-L-R);
+    uren+=`<text class="as" x="${xx}" y="${H-6}" text-anchor="middle">${new Date(t).toTimeString().slice(0,5)}</text><line x1="${xx}" x2="${xx}" y1="${T}" y2="${H-B}" stroke="var(--lijn)"/>`;}
+  const nu=Date.now(), nuX=nu>=t0&&nu<=t1? L+(nu-t0)/(t1-t0)*(W-L-R) : null;
+  const merk=(t,lab)=>t?`<circle cx="${x(t)}" cy="${y(c.reduce((a,p)=>Math.abs(Date.parse(p.t)-Date.parse(t))<Math.abs(Date.parse(a.t)-Date.parse(t))?p:a).kss)}" r="4" fill="var(--tekst)"/><text class="as" x="${x(t)}" y="${T+10}" text-anchor="middle">${lab}</text>`:"";
+  const kleuren={"opstarten na slaap":"#8e8e93","slaapinertie":"#8e8e93","opstarten":"#64d2ff","ochtendpiek":"#34c759","piek":"#34c759","na de piek":"#30b0c7","middagdip":"#ff9500","herstel":"#64d2ff","tweede piek":"#34c759","tweede wind":"#5856d6","avond":"#af52de","slaaptijd":"#3a3a3c"};
+  const fasen=d.dag.fasen.filter(f=>Date.parse(f.van)<t1).map(f=>{const a=Math.max(Date.parse(f.van),t0),b=Math.min(Date.parse(f.tot),t1);
+    return `<i title="${esc(f.naam)} ${uu(f.van)}–${uu(f.tot)}" style="flex:${Math.max(b-a,1)};background:${kleuren[f.naam]||"#8e8e93"}"></i>`;}).join("");
+  const leg=[...new Set(d.dag.fasen.map(f=>f.naam))].map(n=>`<span><i class="stip" style="background:${kleuren[n]||"#8e8e93"}"></i> ${esc(NAAM[n]||n)}</span>`).join("");
+  $("#curve").innerHTML=`<h2>Je energie vandaag <span class="klein" style="text-transform:none;letter-spacing:0;font-weight:400">· hoger = alerter · zekerheid ±${d.dag.zekerheid_min} min</span></h2>
+   <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
+     <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1">${stops.replace(/stop-color/g,'stop-opacity=".22" stop-color')}</linearGradient></defs>
+     ${uren}<path d="${vlak}" fill="url(#g2)"/><path d="${pad}" fill="none" stroke="url(#g)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+     ${merk(d.dag.piek,"piek")}${merk(d.dag.dip,"dip")}${merk(d.dag.tweede_piek,"2e piek")}
+     ${nuX?`<line x1="${nuX}" x2="${nuX}" y1="${T}" y2="${H-B}" stroke="var(--blauw)" stroke-width="2"/><text class="as" x="${nuX+4}" y="${H-B-4}" fill="var(--blauw)">nu</text>`:""}
+   </svg><div class="fasenbalk">${fasen}</div><div class="legende">${leg}</div>`;
+}
+
+function toonAdvies(d){
+  $("#advies").innerHTML=`<h2>Vandaag</h2><ul class="lijst">${d.advies.map(a=>`<li onclick="this.classList.toggle('open')"><span class="tijd">${uu(a.tijd)}</span>
+    <div><b>${esc(a.titel)}</b> <span class="klein">· ${esc(a.bewijs.split(" (")[0])}</span><div>${esc(a.kort)}</div><div class="lang">${esc(a.lang)}</div></div></li>`).join("")}</ul>
+    <div class="klein" style="margin-top:8px">Tik op een regel voor de uitleg en het bewijs.</div>`;
+}
+
+function toonRitme(d){
+  const dag = s => new Date(s+"T12:00").toLocaleDateString("nl-NL",{weekday:"short",day:"numeric",month:"short"});
+  $("#ritme").innerHTML=`<h2>Je ritme deze week</h2><table>${d.planning.map(p=>`<tr><td>${dag(p.datum)}</td>
+    <td><b>${p.op}</b> <span class="klein">op</span></td><td><b>${p.bed}</b> <span class="klein">licht uit</span></td></tr>
+    <tr><td></td><td colspan="2" class="klein" style="border-top:0;padding-top:0">${esc(p.reden)}</td></tr>`).join("")}</table>`;
+}
+
+function toonSlaap(d){
+  const s=d.slaap, c=d.cafeine;
+  $("#slaap").innerHTML=`<h2>Slaap & cafeïne</h2><div class="groot">${s.behoefte.toFixed(1)} u</div>
+   <div class="klein">slaapbehoefte · ${esc(s.behoefte_bron)}</div>
+   <div style="margin-top:12px"><b>Slaapschuld:</b> ${s.schuld==null?"nog onbekend":s.schuld.toFixed(1)+" uur"}</div>
+   <div class="klein">${esc(s.schuld_tekst)}</div>
+   <div style="margin-top:12px"><b>Cafeïne:</b> ${esc(c.tekst)}</div>`;
+}
+
+function toonChrono(d){
+  const c=d.chronotype, a=c.antwoorden||[];
+  $("#chrono").innerHTML=`<h2>Chronotype</h2>${c.regels.map(r=>`<p style="margin:0 0 8px">${esc(r)}</p>`).join("")}
+   <details><summary>Vragenlijst invullen (1 minuut)</summary><form id="rmeq">
+   ${c.vragen.map((q,i)=>`<div class="vraag">${i+1}. ${esc(q.vraag)}</div><div class="opties">${q.opties.map((o,j)=>
+     `<label><input type="radio" name="v${i}" value="${j}" ${a[i]==j?"checked":""}><span>${esc(o)}</span></label>`).join("")}</div>`).join("")}
+   <div class="vraag">Zet je ook op vrije dagen meestal een wekker?</div><div class="opties">
+     <label><input type="radio" name="wekker" value="1" ${c.wekker_op_vrije_dagen===true?"checked":""}><span>Ja</span></label>
+     <label><input type="radio" name="wekker" value="0" ${c.wekker_op_vrije_dagen===false?"checked":""}><span>Nee</span></label></div>
+   <button class="knop blauw" style="margin-top:12px" type="submit">Opslaan</button></form></details>`;
+  $("#rmeq").onsubmit=e=>{e.preventDefault(); const f=new FormData(e.target), ant=c.vragen.map((_,i)=>f.get("v"+i));
+    if(ant.includes(null)) return melding("Beantwoord alle vijf de vragen.");
+    post("/api/vragenlijst",{antwoorden:ant.map(Number), wekker_op_vrije_dagen: f.get("wekker")==="1"});};
+}
+
+function toonPersoonlijk(d){
+  const p=d.persoonlijk, nacht=Math.min(1,p.nachten/28), kal=p.kalibratie?Math.min(1,(p.kalibratie.dagen||0)/14):0,
+        vr=d.chronotype.antwoorden?1:0;
+  const regel=(t,f,u)=>`<div style="margin-top:10px"><b>${t}</b><div class="balk"><i style="width:${(f*100).toFixed(0)}%"></i></div><div class="klein">${u}</div></div>`;
+  $("#persoonlijk").innerHTML=`<h2>Hoe persoonlijk</h2>
+    ${regel("Slaapgegevens",nacht,`${p.nachten} van 28 nachten (klok en chronotype)`)}
+    ${regel("Vragenlijst",vr,vr?"ingevuld":"nog niet ingevuld")}
+    ${regel("Afgestemd op jou",kal,p.kalibratie?`${p.kalibratie.dagen} dagen gemeten`:"na ~1-2 weken met de camera en je eigen inschattingen")}`;
+}
+
+function toonAgenda(d){
+  const a=d.agenda, i=d.instellingen;
+  const kal=a.mac_kalenders.map(k=>`<label><input type="checkbox" value="${esc(k)}" ${a.mac_gekozen.includes(k)?"checked":""}><span>${esc(k)}</span></label>`).join("");
+  $("#agenda").innerHTML=`<h2>Agenda & instellingen</h2><div class="raster">
+   <div class="k6"><b>Welke agenda bepaalt hoe laat je op moet?</b>
+     <div class="opties" style="margin:8px 0">${[["geen","Geen"],["helder","Helder"],["mac","Apple Agenda (gekozen agenda's)"]].map(([v,t])=>
+       `<label><input type="radio" name="bron" value="${v}" ${(a.bron||"geen")===v?"checked":""}><span>${t}</span></label>`).join("")}</div>
+     ${a.fout?`<div class="klein" style="color:var(--oranje)">${esc(a.fout)}</div>`:""}
+     <div class="klein">${a.verplichtingen.length?"Komende afspraken: "+a.verplichtingen.map(v=>`${new Date(v.start).toLocaleDateString("nl-NL",{weekday:"short"})} ${uu(v.start)} ${esc(v.titel)}`).join(" · "):"Geen afspraken gevonden."}</div>
+     <details ${a.bron==="helder"&&!a.helder_gekoppeld?"open":""}><summary>Helder koppelen ${a.helder_gekoppeld?"✓":""}</summary>
+       <div class="klein">Alleen lezen: Energie verandert nooit iets in Helder. Neem de gegevens over uit Helder › Gegevens › Synchroniseren.</div>
+       <input type="text" id="hurl" placeholder="Project URL (https://….supabase.co)" value="${esc(a.helder_url||"")}">
+       <input type="text" id="hsleutel" placeholder="Publishable key (sb_publishable_…)">
+       <input type="text" id="hmail" placeholder="E-mailadres" value="${esc(a.helder_email||"")}">
+       <button class="knop" id="hstap1">1. Stuur inlogmail</button>
+       <input type="text" id="hlink" placeholder="2. Plak de link uit de mail (niet aantikken, kopiëren)">
+       <button class="knop" id="hstap2">2. Inloggen</button>
+       <input type="password" id="hcode" placeholder="3. Herstelsleutel (wordt niet bewaard)">
+       <button class="knop blauw" id="hstap3">3. Koppelen</button>
+       <div class="klein" style="margin-top:6px">Alleen deze spaces van Helder (leeg = alle):</div>
+       <input type="text" id="hspaces" value="${esc((a.helder_spaces||[]).join(", "))}" placeholder="bijv. Werk">
+     </details>
+     ${a.mac_kalenders.length?`<details><summary>Apple Agenda: kies agenda's</summary><div class="opties" id="kalkeuze">${kal}</div>
+       <button class="knop" id="kalopslaan" style="margin-top:8px">Opslaan</button></details>`:""}
+   </div>
+   <div class="k6"><b>Menubalk</b><select id="menubalk">${[["bolletje","Alleen bolletje"],["bolletje+cijfer","Bolletje + cijfer"],["cijfer","Alleen cijfer"],["bolletje+cijfer,tijd","Bolletje + cijfer + hoe lang nog"]].map(([v,t])=>`<option value="${v}" ${i.menubalk===v?"selected":""}>${t}</option>`).join("")}</select>
+     <b>Vaste wektijd</b> <span class="klein">(leeg = laat Energie het plannen)</span>
+     <input type="text" id="wektijd" placeholder="bijv. 07:30" value="${esc(i.wektijd||"")}">
+     <b>Voorbereidingstijd voor je eerste afspraak (min)</b><input type="text" id="voorb" value="${i.voorbereiding_min}">
+     <label style="display:block;margin-top:8px"><input type="checkbox" id="herinner" ${i.herinneringen?"checked":""}> Herinneringen (licht, koffie, dimmen, bedtijd)</label>
+     <button class="knop" id="instopslaan" style="margin-top:8px">Opslaan</button>
+     <div class="klein" style="margin-top:10px">Slaapgegevens: ${esc(i.slaapbron||"nog niet gekozen (menu › Instellingen)")}</div>
+   </div></div>`;
+  document.querySelectorAll("input[name=bron]").forEach(r=>r.onchange=()=>post("/api/instelling",{sleutel:"agenda",waarde:r.value}));
+  $("#hstap1").onclick=()=>post("/api/helder/mail",{url:$("#hurl").value,sleutel:$("#hsleutel").value,email:$("#hmail").value});
+  $("#hstap2").onclick=()=>post("/api/helder/link",{link:$("#hlink").value});
+  $("#hstap3").onclick=()=>{post("/api/helder/herstelsleutel",{code:$("#hcode").value}); $("#hcode").value="";};
+  $("#hspaces").onchange=e=>post("/api/instelling",{sleutel:"helder_spaces",waarde:e.target.value.split(",").map(s=>s.trim()).filter(Boolean)});
+  if($("#kalopslaan")) $("#kalopslaan").onclick=()=>post("/api/instelling",{sleutel:"agenda_kalenders",waarde:[...document.querySelectorAll("#kalkeuze input:checked")].map(x=>x.value)});
+  $("#instopslaan").onclick=async()=>{await post("/api/instelling",{sleutel:"menubalk",waarde:$("#menubalk").value});
+    await post("/api/instelling",{sleutel:"wektijd",waarde:$("#wektijd").value});
+    await post("/api/instelling",{sleutel:"voorbereiding_min",waarde:$("#voorb").value});
+    await post("/api/instelling",{sleutel:"herinneringen",waarde:$("#herinner").checked});};
+}
+
+function knoppen(d){
+  if ($("#kssknoppen").children.length) return;
+  $("#kssknoppen").innerHTML=[1,2,3,4,5,6,7,8,9].map(k=>`<button style="background:${KLEUR_KSS(k)}" title="KSS ${k}">${k}</button>`).join("");
+  [...$("#kssknoppen").children].forEach((b,i)=>b.onclick=()=>post("/api/voel",{kss:i+1}));
+  $("#koffiesoort").innerHTML=Object.entries(d.cafeine.soorten).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("");
+  $("#koffie").onclick=()=>post("/api/cafeine",{soort:$("#koffiesoort").value});
+  $("#dutjes").innerHTML=[10,20,30,60,90].map(m=>`<button class="knop" data-m="${m}">${m}′</button>`).join("");
+  $("#dutjes").querySelectorAll("button").forEach(b=>b.onclick=()=>post("/api/dutje",{minuten:+b.dataset.m}));
+  $("#pvt").onclick=()=>post("/api/pvt",{});
+}
+
+async function laad(){
+  try { const r=await fetch("/api/overzicht"); data=await r.json(); } catch(e){ return; }
+  if (data.fout){ $("#nu").innerHTML=`<h2>Nu</h2><p>${esc(data.fout)}</p>`; return; }
+  $("#datum").textContent=new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long"});
+  knoppen(data); toonNu(data); toonCurve(data); toonAdvies(data); toonRitme(data); toonSlaap(data);
+  toonPersoonlijk(data);
+  // Niet verversen terwijl je iets invult of een uitklapblok open hebt.
+  const bezig = el => el.contains(document.activeElement) || el.querySelector("details[open]");
+  if (!bezig($("#chrono"))) toonChrono(data);
+  if (!bezig($("#agenda"))) toonAgenda(data);
+}
+laad(); setInterval(laad, 60000);
+</script>
+</body>
+</html>

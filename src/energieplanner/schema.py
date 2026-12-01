@@ -92,18 +92,21 @@ def maak_wekplan(
         w = plan[i]
         v = eerste_verplichting.get(d)
         if bindend(i):
-            reden = f"verplichting om {v.start:%H:%M} ({v.titel})"
+            reden = f"{v.titel} om {v.start:%H:%M}" if v.titel != "werkdag" else "werkdag (je gewone tijd)"
         elif w < natuurlijk - 1e-6:
             komend = next((j for j in range(i + 1, len(datums)) if bindend(j)), None)
             if komend is not None and all(plan[k] >= plan[k + 1] - 1e-6 for k in range(i, komend)):
                 vk = eerste_verplichting[datums[komend]]
-                reden = f"geleidelijk vervroegen voor {vk.titel} op {datums[komend]:%d-%m} om {vk.start:%H:%M}"
+                if vk.titel == "werkdag" and (datums[komend] - d).days <= 2:
+                    reden = "vrij, maar niet te laat: dan blijft je ritme stabiel"
+                else:
+                    reden = f"geleidelijk eerder, voor {vk.titel} op {datums[komend]:%d-%m} om {vk.start:%H:%M}"
             else:
                 reden = "geleidelijk terug naar je natuurlijke ritme"
         else:
             reden = f"natuurlijke wektijd ({tijd_tekst(natuurlijk)})"
         if huidige_wektijd is not None and i == 0 and w < huidige_wektijd - VERVROEGEN_PER_DAG - 1e-6:
-            reden += "; grote stap vanaf je huidige ritme: neem direct fel licht"
+            reden += " · grote stap: neem direct fel licht"
         bed = w - slaapbehoefte_u - inslaaptijd_min / 60
         uit.append(PlanDag(d, w, bed, v, reden))
     return uit

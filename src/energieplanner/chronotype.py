@@ -180,3 +180,70 @@ def schat_klokstand(episodes: list[Episode], standaard: tuple[float, float] = (-
         onregelmatigheid_u=spreiding,
         laatste=nachten[-1][0],
     )
+
+
+# ---------------------------------------------------------------------------
+# Verkorte vragenlijst (rMEQ; Adan & Almirall 1991, gebaseerd op Horne & Östberg 1976).
+# Vertaling door dit programma; niet de officieel gevalideerde Nederlandse versie.
+RMEQ_VRAGEN = [
+    (
+        "Hoe laat zou je opstaan als je je dag helemaal vrij kon indelen?",
+        [("05:00-06:30", 5), ("06:30-07:45", 4), ("07:45-09:45", 3), ("09:45-11:00", 2), ("11:00-12:00", 1)],
+    ),
+    (
+        "Hoe moe voel je je in het eerste half uur na het opstaan?",
+        [("Heel moe", 1), ("Tamelijk moe", 2), ("Tamelijk fris", 3), ("Heel fris", 4)],
+    ),
+    (
+        "Hoe laat in de avond word je moe en heb je behoefte aan slaap?",
+        [("20:00-21:00", 5), ("21:00-22:15", 4), ("22:15-00:45", 3), ("00:45-02:00", 2), ("02:00-03:00", 1)],
+    ),
+    (
+        "Op welk moment van de dag voel je je meestal op je best?",
+        [("05:00-08:00", 5), ("08:00-10:00", 4), ("10:00-17:00", 3), ("17:00-22:00", 2), ("22:00-05:00", 1)],
+    ),
+    (
+        "Wat voor type ben je, denk je?",
+        [("Duidelijk een ochtendmens", 6), ("Eerder ochtend dan avond", 4), ("Eerder avond dan ochtend", 2),
+         ("Duidelijk een avondmens", 0)],
+    ),
+]
+
+
+def rmeq_uitslag(antwoorden: list[int]) -> tuple[int, str]:
+    """Antwoorden = gekozen optie per vraag (index). Geeft (score 4-25, categorie)."""
+    if len(antwoorden) != len(RMEQ_VRAGEN):
+        raise ValueError("beantwoord alle vijf de vragen")
+    score = sum(RMEQ_VRAGEN[i][1][a][1] for i, a in enumerate(antwoorden))
+    if score <= 7:
+        cat = "uitgesproken avondmens"
+    elif score <= 11:
+        cat = "gematigd avondmens"
+    elif score <= 17:
+        cat = "neutraal type"
+    elif score <= 21:
+        cat = "gematigd ochtendmens"
+    else:
+        cat = "uitgesproken ochtendmens"
+    return score, cat
+
+
+def chronotype_samenvatting(
+    ct: Optional[Chronotype], vragenlijst: Optional[dict], fase_correctie_u: float = 0.0
+) -> list[str]:
+    """Wat de verschillende bronnen over je chronotype zeggen, eerlijk naast elkaar."""
+    regels = []
+    if ct is not None:
+        regels.append(f"Slaap (MCTQ): {ct.categorie_5}, midden van je slaap op vrije dagen {tijd_tekst(ct.msfsc)} "
+                      f"({ct.betrouwbaarheid}).")
+    else:
+        regels.append("Slaap (MCTQ): nog niet te bepalen (er zijn vrije dagen zonder wekker nodig).")
+    if vragenlijst and "score" in vragenlijst:
+        regels.append(f"Vragenlijst (rMEQ): {vragenlijst['categorie']} (score {vragenlijst['score']} van 25).")
+    else:
+        regels.append("Vragenlijst (rMEQ): nog niet ingevuld (dashboard > Chronotype, 1 minuut).")
+    if abs(fase_correctie_u) >= 0.25:
+        richting = "later" if fase_correctie_u > 0 else "eerder"
+        regels.append(f"Metingen (camera en eigen inschatting): je klok loopt ~{abs(fase_correctie_u) * 60:.0f} min "
+                      f"{richting} dan je slaaptijden doen vermoeden.")
+    return regels

@@ -25,8 +25,12 @@ rechtsboven in je menubalk een bolletje met je niveau:
 voor slaperigheid: alert = 1-4, neutraal = 5, slaperig = 6, zeer slaperig = 7-9.)
 
 Klik op het bolletje en je ziet in welke fase van de dag je zit ("ochtendpiek tot 11:20"), hoe
-lang je nog alert blijft en hoe laat je naar bed moet. Ook kun je daar pauzeren en aangeven hoe
-slaperig je je voelt.
+lang je nog alert blijft en hoe laat je naar bed moet. Ook kun je daar pauzeren, aangeven hoe
+slaperig je je voelt, koffie en dutjes noteren, en het **dashboard** openen: een overzicht in
+Apple-stijl met je energiecurve in kleur, korte adviezen, je ritme voor de week, je chronotype
+en je agenda-instellingen. (Tip: in Safari kun je het dashboard met Archief › Voeg toe aan Dock
+als eigen app in je Dock zetten.) Wat er in de menubalk staat, kies je in het dashboard:
+alleen het bolletje, bolletje met cijfer (KSS), alleen het cijfer, of ook hoe lang je nog alert blijft.
 
 ---
 
@@ -64,17 +68,26 @@ Meldingen die je tijdens de installatie kunt zien, en wat je doet:
 
 ### Health Auto Export instellen (op je iPhone)
 
-Health Auto Export zet je slaap- en horlogegegevens elke dag in iCloud Drive. Voor
-automatische exports heb je de betaalde versie (Premium) nodig. De namen in de app kunnen per
-versie iets verschillen.
+Health Auto Export zet je slaap- en horlogegegevens automatisch in iCloud Drive (daarvoor is de
+betaalde versie nodig). In de app, bij **Nieuwe Automatisering**:
 
-1. Open Health Auto Export → **Automations** → nieuwe automatisering → bestemming **iCloud Drive**.
-2. Kies als gegevens: **Sleep Analysis**, **Time in Daylight**, **Apple Exercise Time**,
-   **Step Count** en **Heart Rate**.
-3. Formaat **JSON**. Zet de **samenvatting (aggregatie) per uur** (niet per dag, en liever niet per
-   minuut: dan worden de bestanden erg groot). Aan de hartslag per uur ziet het programma of je je
-   horloge die dag droeg.
-4. Periode: **de afgelopen 7 dagen**, elke dag. Dubbele gegevens worden er vanzelf uitgefilterd.
+| Instelling | Kies |
+|---|---|
+| Ingeschakeld | **aan** |
+| Automatiseringstype | **iCloud Drive** (niet REST API) |
+| Datatype | Gezondheidsmetrieken |
+| Selecteer gezondheidsstatistieken | **Slaapanalyse, Tijd in daglicht, Trainingstijd (Apple Exercise Time), Stappen, Hartslag** |
+| Exportformaat / versie | **JSON**, v2 |
+| Datumbereik | **Afgelopen 7 dagen** (dubbele gegevens worden eruit gefilterd) |
+| Gegevens samenvatten | aan |
+| Tijdsgroepering | **Uur** (niet dag: aan de hartslag per uur ziet Energie hoe lang je je horloge droeg) |
+| Batchverzoeken | uit |
+| Synchronisatiefrequentie | **elk uur** (vaker heeft geen zin: slaap verandert maar één keer per nacht, en het kost batterij) |
+| Meldingen | mag je uitzetten |
+
+**Eenmalig ook je geschiedenis:** maak daarnaast één keer een handmatige export (Exporteren in de
+app) van **de afgelopen 3 maanden** naar dezelfde iCloud-map, met dezelfde instellingen. Dan kent
+Energie meteen je ritme en chronotype, in plaats van over een paar weken.
 
 Geen Health Auto Export? Exporteer dan in de Gezondheid-app → je profielfoto → **Exporteer alle
 gezondheidsgegevens**, pak `export.zip` uit en kies die map via het bolletje → **Instellingen** →

@@ -17,6 +17,7 @@ dependencies = [
     "icalendar>=5",
     "recurring-ical-events>=2",
     "certifi",
+    "cryptography>=41",
     "pyobjc-framework-AVFoundation>=10; sys_platform == 'darwin'",
     "pyobjc-framework-Quartz>=10; sys_platform == 'darwin'",
     "rumps>=0.4; sys_platform == 'darwin'",
@@ -35,7 +36,7 @@ energie = "vermoeidheidsmonitor.achtergrond:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-vermoeidheidsmonitor = ["modellen/*.task"]
+vermoeidheidsmonitor = ["modellen/*.task", "*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

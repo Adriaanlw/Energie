@@ -56,7 +56,19 @@ def _laad_agenda(inst: cfg.Instellingen, van: date, tot: date) -> tuple[list[Ver
     if not inst.agenda:
         return [], None
     try:
+        if inst.agenda == "helder":
+            from .helder import HelderKoppeling, naar_verplichtingen
+
+            if not (inst.helder_url and inst.helder_sleutel):
+                return [], "Helder is nog niet gekoppeld (dashboard > Agenda)."
+            koppeling = HelderKoppeling(inst.helder_url, inst.helder_sleutel, cfg.data_map())
+            return naar_verplichtingen(
+                koppeling.afspraken(), inst.tz, van, tot, inst.helder_spaces, inst.agenda_negeer
+            ), None
         if inst.agenda == "mac":
+            if not inst.agenda_kalenders:
+                # Nooit stilzwijgend álle agenda's (bijv. de diensten van iemand anders).
+                return [], "Apple Agenda: er zijn nog geen agenda's gekozen, dus er wordt niets gebruikt."
             return laad_mac_agenda(inst.tz, van, tot, inst.agenda_kalenders, inst.agenda_negeer), None
         return laad_ics(inst.agenda, inst.tz, van, tot, inst.agenda_negeer), None
     except Exception as e:  # agenda mag nooit de rest blokkeren
@@ -67,6 +79,14 @@ def bouw_context(inst: cfg.Instellingen, map_: Path, vandaag: Optional[date] = N
     vandaag = vandaag or datetime.now(inst.tz).date()
     bron = _slaapbron(inst, map_)
     episodes = laad_slaap(bron, inst.tz) if bron.exists() else []
+    from .dagboek import lees_dutjes
+
+    dutjes = lees_dutjes(map_, inst.tz)
+    if dutjes:  # zelf opgegeven dutjes (Apple Watch meet ze meestal niet); overlap met gemeten slaap telt niet dubbel
+        episodes = sorted(
+            episodes + [d for d in dutjes if not any(e.start < d.eind and d.start < e.eind for e in episodes)],
+            key=lambda e: e.start,
+        )
     totalen = laad_dagtotalen(bron, inst.tz) if bron.exists() else {}
 
     verpl, fout = _laad_agenda(inst, vandaag - timedelta(days=AGENDA_TERUG_DAGEN), vandaag + timedelta(days=PLAN_DAGEN))
@@ -76,6 +96,13 @@ def bouw_context(inst: cfg.Instellingen, map_: Path, vandaag: Optional[date] = N
         vrije_data = {
             vandaag - timedelta(days=i) for i in range(1, AGENDA_TERUG_DAGEN + 1)
         } - set(eerste)
+    if inst.wekker_op_vrije_dagen:
+        # Ook op vrije dagen een wekker: alleen echte vakanties (3+ vrije dagen op rij) laten je klok zien.
+        alle = vrije_data if vrije_data is not None else {
+            vandaag - timedelta(days=i) for i in range(1, AGENDA_TERUG_DAGEN + 1)
+            if (vandaag - timedelta(days=i)).weekday() in inst.vrije_dagen
+        }
+        vrije_data = {d for d in alle if sum(1 for k in range(-2, 3) if d + timedelta(days=k) in alle) >= 3}
     ct = bepaal_chronotype(episodes, tuple(inst.vrije_dagen), vrije_data=vrije_data)
     klok = schat_klokstand(episodes)
 
@@ -100,7 +127,7 @@ def bouw_context(inst: cfg.Instellingen, map_: Path, vandaag: Optional[date] = N
                     start = datetime(d.year, d.month, d.day, tzinfo=inst.tz) + timedelta(
                         hours=werk_wek, minutes=inst.voorbereiding_min
                     )
-                    verplicht[d] = Verplichting(start, "werkdag zoals gewoonlijk (geen agenda gekoppeld)")
+                    verplicht[d] = Verplichting(start, "werkdag")
     plan = maak_wekplan(
         vandaag,
         PLAN_DAGEN,

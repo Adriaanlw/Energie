@@ -16,9 +16,17 @@ WAT JE IN HET MENU ZIET
   - tot wanneer je naar verwachting alert blijft
   - hoe laat het licht uit moet vanavond
 
+DASHBOARD
+  Menu > Dashboard openen. Je energiecurve in kleur, korte adviezen (tik voor uitleg),
+  je ritme voor de week, slaap en cafeïne, chronotype (met een vragenlijst van 1 minuut),
+  en welke agenda bepaalt hoe laat je op moet (Helder, of alleen gekozen Apple-agenda's).
+
 HANDIG IN HET MENU
   Hoe slaperig voel ik me?   Geef een paar keer per week aan hoe je je voelt (1-9).
                              Zo wordt de voorspelling sneller persoonlijk.
+  Cafeïne genoteerd          Koffie, thee, cola of chocola: één klik. Energie rekent uit
+                             hoeveel er bij bedtijd nog in je lichaam zit.
+  Dutje net gedaan           Je Apple Watch meet dutjes meestal niet; zo telt het mee.
   Reactietest (3 minuten)    Druk zo snel mogelijk op de spatiebalk als er een getal
                              verschijnt. Meet objectief hoe scherp je bent; dat merk je
                              zelf vaak niet bij te weinig slaap.

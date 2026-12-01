@@ -116,12 +116,21 @@ class Dienst:
         self.stop_event = threading.Event()
         self.status: dict = {}
         self.planner = None
+        self.dashboard = None
         try:
             from energieplanner.dienst import Planner
 
             self.planner = Planner()
         except Exception as e:
             print(f"Energieplanner niet beschikbaar: {e}", file=sys.stderr)
+        if self.planner is not None:
+            from .dashboard import start_op_achtergrond
+
+            self.dashboard = start_op_achtergrond(
+                self.planner, lambda: self.status,
+                {"/api/pvt": lambda _: (subprocess.Popen([sys.executable, "-m", "vermoeidheidsmonitor.pvt"]),
+                                        {"ok": True, "tekst": "Reactietest geopend."})[1]},
+            )
 
     # -- besturing ---------------------------------------------------------
     def verwerk(self, regel: str) -> dict:
@@ -160,6 +169,18 @@ class Dienst:
             "monitor_status": t.status if t else None,
         }
         gemeten = self.lus.gemeten_kss()
+        if self.lus.camera_uit:
+            status["camera_tekst"] = "uit (gepauzeerd of scherm vergrendeld)"
+        elif t is not None and t.status == "te donker":
+            status["camera_tekst"] = "te donker om te meten"
+        elif self.lus.rust or (t is not None and t.status == "geen gezicht"):
+            status["camera_tekst"] = "je bent niet in beeld"
+        elif self.lus.camera_fout:
+            status["camera_tekst"] = "niet beschikbaar"
+        elif gemeten is not None and gemeten < 5.5:
+            status["camera_tekst"] = "geen tekenen van slaperigheid"
+        elif t is not None and t.status in ("kalibreren", "te weinig gegevens"):
+            status["camera_tekst"] = "bezig met inmeten"
         if self.planner is not None:
             try:
                 status.update(self.planner.status(nu, list(self.lus.recente_kss), gemeten))
@@ -320,6 +341,22 @@ def _menubalk(dienst: Dienst) -> bool:
     def planner_map() -> Path:
         return dienst.planner.map if dienst.planner else cfg.data_map()
 
+    def titel(s: dict) -> str:
+        """Wat er in de menubalk staat (instelbaar in het dashboard)."""
+        stijl = (dienst.planner.inst.menubalk if dienst.planner else "bolletje+cijfer") or "bolletje+cijfer"
+        stip = NIVEAU_STIP.get(s.get("niveau"), "○")
+        getal = f"{s['kss']:.0f}"
+        delen = {"bolletje": [stip], "cijfer": [getal]}.get(stijl.split(",")[0], [stip, getal])
+        at = s.get("alert_tot")
+        if "tijd" in stijl and at and not s.get("slaapt_volgens_planning"):
+            try:
+                rest = datetime.fromisoformat(str(at[0])) - datetime.now().astimezone()
+                minuten = max(0, int(rest.total_seconds() // 60))
+                delen.append(f"{minuten // 60}:{minuten % 60:02d}")
+            except (TypeError, ValueError):
+                pass
+        return " ".join(delen)
+
     def melding(titel: str, tekst: str) -> None:
         threading.Thread(target=systeemmelding, args=(titel, tekst, False), daemon=True).start()
 
@@ -341,15 +378,26 @@ def _menubalk(dienst: Dienst) -> bool:
             self.r_alert = rumps.MenuItem("alert")
             self.r_bed = rumps.MenuItem("bed")
             self.r_camera = rumps.MenuItem("Camera-toegang openen...", callback=self.camera_instellingen)
+            self.r_dashboard = rumps.MenuItem("Dashboard openen...", callback=self.open_dashboard)
             voel = rumps.MenuItem("Hoe slaperig voel ik me?")
             for k in range(1, 10):
                 voel.add(rumps.MenuItem(f"{k} - {KSS_OMSCHRIJVING[k]}", callback=self.maak_voel(k)))
             inst_menu = rumps.MenuItem("Instellingen")
             inst_menu.add(rumps.MenuItem("Kies map met slaapgegevens...", callback=self.kies_slaap))
-            inst_menu.add(rumps.MenuItem("Agenda koppelen", callback=self.koppel_agenda))
+            inst_menu.add(rumps.MenuItem("Agenda kiezen...", callback=self.koppel_agenda))
             self.r_herinner = rumps.MenuItem("Herinneringen", callback=self.wissel_herinneringen)
             inst_menu.add(self.r_herinner)
+            koffie = rumps.MenuItem("Cafeïne genoteerd")
+            from energieplanner.dagboek import CAFEINE_MG
+
+            for soort, (naam, _mg) in CAFEINE_MG.items():
+                koffie.add(rumps.MenuItem(naam, callback=self.maak_koffie(soort)))
+            dutje = rumps.MenuItem("Dutje net gedaan")
+            for m in (10, 20, 30, 60, 90):
+                dutje.add(rumps.MenuItem(f"{m} minuten", callback=self.maak_dutje(m)))
             self.menu = [
+                self.r_dashboard,
+                None,
                 self.r_nu,
                 self.r_fase,
                 self.r_uitleg,
@@ -358,6 +406,8 @@ def _menubalk(dienst: Dienst) -> bool:
                 self.r_camera,
                 None,
                 voel,
+                koffie,
+                dutje,
                 rumps.MenuItem("Pauzeer 30 minuten", callback=lambda _: dienst.lus.pauzeer(30)),
                 rumps.MenuItem("Pauzeer 2 uur", callback=lambda _: dienst.lus.pauzeer(120)),
                 rumps.MenuItem("Hervat", callback=lambda _: dienst.lus.hervat()),
@@ -372,6 +422,33 @@ def _menubalk(dienst: Dienst) -> bool:
             self.timer = rumps.Timer(self.ververs, 5)
             self.timer.start()
             self._welkom_gedaan = False
+
+        def open_dashboard(self, _):
+            from .dashboard import open_in_browser
+
+            open_in_browser()
+
+        def maak_koffie(self, soort: str):
+            def klik(_):
+                from energieplanner.dagboek import log_cafeine
+
+                inst = cfg.laad(planner_map())
+                mg = log_cafeine(planner_map(), datetime.now(inst.tz), soort)
+                melding("Genoteerd", f"~{mg:.0f} mg cafeïne")
+
+            return klik
+
+        def maak_dutje(self, minuten: int):
+            def klik(_):
+                from energieplanner.dagboek import log_dutje
+
+                inst = cfg.laad(planner_map())
+                log_dutje(planner_map(), datetime.now(inst.tz), minuten)
+                if dienst.planner:
+                    dienst.planner._laatste_poging = datetime.min
+                melding("Dutje genoteerd", f"{minuten} minuten; je energiecurve wordt bijgewerkt.")
+
+            return klik
 
         def maak_voel(self, k: int):
             def klik(_):
@@ -399,13 +476,17 @@ def _menubalk(dienst: Dienst) -> bool:
                 self.title = "○"
                 toon(self.r_nu, "Wacht op toestemming voor de camera...")
             elif s.get("kss") is not None:
-                self.title = NIVEAU_STIP.get(s.get("niveau"), "○")
+                self.title = titel(s)
                 bron = "gemeten" if s.get("bron") == "camera" else "voorspeld"
-                toon(self.r_nu, f"Nu: {s.get('niveau')} (KSS {s['kss']:.1f}, {bron})")
+                cam = f" · camera: {s['camera_tekst']}" if s.get("camera_tekst") and bron == "voorspeld" else ""
+                toon(self.r_nu, f"Nu: {s.get('niveau')} (KSS {s['kss']:.0f}, {bron}){cam}")
             else:
                 self.title = "○"
                 toon(self.r_nu, "Camera niet beschikbaar" if s.get("camera_fout") else "Nog geen gegevens")
-            toon(self.r_fase, f"Fase: {s['fase']} tot {_tijd(s.get('fase_tot'))}" if s.get("fase") else "")
+            if s.get("slaapt_volgens_planning"):
+                toon(self.r_fase, f"Na je bedtijd ({_tijd(s.get('bedtijd'))}): tijd om te slapen")
+            else:
+                toon(self.r_fase, f"Fase: {s['fase']} tot {_tijd(s.get('fase_tot'))}" if s.get("fase") else "")
             toon(self.r_uitleg, s.get("fase_uitleg") or "")
             at = s.get("alert_tot")
             if at:
@@ -415,7 +496,8 @@ def _menubalk(dienst: Dienst) -> bool:
             else:
                 alert = ""
             toon(self.r_alert, alert)
-            toon(self.r_bed, f"Lichten uit vanavond ~{_tijd(s.get('bedtijd'))}" if s.get("bedtijd") else "")
+            toon(self.r_bed, f"Lichten uit vanavond ~{_tijd(s.get('bedtijd'))}"
+                 if s.get("bedtijd") and not s.get("slaapt_volgens_planning") else "")
             geweigerd = _camera_status() == 2
             toon(self.r_camera, "Camera-toegang openen..." if geweigerd else "")
             if s.get("camera_fout") and not geweigerd and s.get("kss") is None:
@@ -438,9 +520,9 @@ def _menubalk(dienst: Dienst) -> bool:
             systeemmelding("Werkt dit?", "Als je deze melding ziet, werken de meldingen.", False)
             if not cfg.laad(planner_map()).slaapbron:
                 self.kies_slaap(None, uitleg=True)
-            if rumps.alert("Agenda", "Wil je je agenda koppelen? Dan weet ik hoe laat je op moet.",
-                           ok="Koppelen", cancel="Later") == 1:
-                self.koppel_agenda(None)
+            rumps.alert("Dashboard", "In het dashboard zie je je energie van vandaag, kies je welke agenda "
+                        "bepaalt hoe laat je op moet (bijvoorbeeld Helder), en vul je de korte vragenlijst in.")
+            self.open_dashboard(None)
             try:
                 vlag.write_text("ja", encoding="utf-8")
             except OSError:
@@ -467,10 +549,17 @@ def _menubalk(dienst: Dienst) -> bool:
         def koppel_agenda(self, _):
             from energieplanner.agenda import agenda_toegang
 
+            # Agenda's kies je in het dashboard (Helder, of alleen bepaalde Apple-agenda's).
+            # Voor Apple Agenda is eerst toestemming nodig; die vragen we hier (op de hoofdthread).
+            if rumps.alert("Agenda kiezen", "Wil je Helder gebruiken, of bepaalde agenda's uit Apple Agenda?",
+                           ok="Helder", cancel="Apple Agenda") == 1:
+                self.open_dashboard(None)
+                return
             ok = agenda_toegang(vragen=True, wacht_s=300)
             if ok:
-                cfg.wijzig(lambda i: setattr(i, "agenda", "mac"), planner_map())
-                rumps.alert("Agenda gekoppeld", "Ik gebruik je afspraken om je wektijd te plannen.")
+                rumps.alert("Kies je agenda's", "Vink in het dashboard aan welke agenda's meetellen. "
+                            "Agenda's van anderen (zoals diensten van familie) laat je uit.")
+                self.open_dashboard(None)
             elif ok is False:
                 rumps.alert("Geen toegang", "Zet 'Energie' aan bij Systeeminstellingen > Privacy en beveiliging "
                             "> Agenda's, en kies dan nog eens 'Agenda koppelen'.")
@@ -722,6 +811,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not argv:
         return start_dienst()
     opdracht = argv[0].lower()
+    if opdracht == "dashboard":
+        from .dashboard import main as dashboard_main
+
+        return dashboard_main()
     if opdracht == "autostart":
         return autostart(len(argv) < 2 or argv[1].lower() in ("aan", "on"))
     if opdracht in ("status", "pauze", "hervat", "herkalibreer", "stop"):

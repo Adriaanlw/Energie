@@ -177,7 +177,7 @@ def test_wekplan_vervroegt_geleidelijk_voor_verplichting():
     assert w[verplichting] == pytest.approx(8.0)
     assert w[verplichting - timedelta(days=1)] == pytest.approx(8.5)
     assert w[verplichting - timedelta(days=2)] == pytest.approx(9.0)
-    assert "geleidelijk vervroegen" in plan[9].reden
+    assert "geleidelijk eerder" in plan[9].reden
     # daarna weer terug naar natuurlijk, max 1 uur per dag later
     assert w[verplichting + timedelta(days=1)] == pytest.approx(9.0)
 
