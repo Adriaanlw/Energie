@@ -372,19 +372,19 @@ def _menubalk(dienst: Dienst) -> bool:
             super().__init__("Energie", title="○", quit_button=None)
             # Elke regel een eigen naam: rumps gebruikt de titel als sleutel, en dubbele
             # (lege) titels zouden anders stilletjes wegvallen.
-            self.r_nu = rumps.MenuItem("Bezig met starten...")
+            self.r_nu = rumps.MenuItem("Bezig met starten…")
             self.r_fase = rumps.MenuItem("fase")
             self.r_uitleg = rumps.MenuItem("uitleg")
             self.r_alert = rumps.MenuItem("alert")
             self.r_bed = rumps.MenuItem("bed")
-            self.r_camera = rumps.MenuItem("Camera-toegang openen...", callback=self.camera_instellingen)
-            self.r_dashboard = rumps.MenuItem("Dashboard openen...", callback=self.open_dashboard)
+            self.r_camera = rumps.MenuItem("Camera-toegang openen…", callback=self.camera_instellingen)
+            self.r_dashboard = rumps.MenuItem("Dashboard openen…", callback=self.open_dashboard)
             voel = rumps.MenuItem("Hoe slaperig voel ik me?")
             for k in range(1, 10):
                 voel.add(rumps.MenuItem(f"{k} - {KSS_OMSCHRIJVING[k]}", callback=self.maak_voel(k)))
             inst_menu = rumps.MenuItem("Instellingen")
-            inst_menu.add(rumps.MenuItem("Kies map met slaapgegevens...", callback=self.kies_slaap))
-            inst_menu.add(rumps.MenuItem("Agenda kiezen...", callback=self.koppel_agenda))
+            inst_menu.add(rumps.MenuItem("Kies map met slaapgegevens…", callback=self.kies_slaap))
+            inst_menu.add(rumps.MenuItem("Agenda kiezen…", callback=self.koppel_agenda))
             self.r_herinner = rumps.MenuItem("Herinneringen", callback=self.wissel_herinneringen)
             inst_menu.add(self.r_herinner)
             koffie = rumps.MenuItem("Cafeïne genoteerd")
@@ -411,8 +411,8 @@ def _menubalk(dienst: Dienst) -> bool:
                 rumps.MenuItem("Hervat", callback=lambda _: dienst.lus.hervat()),
                 rumps.MenuItem("Ik ben nu uitgerust (opnieuw meten)", callback=lambda _: dienst.lus.herkalibreer()),
                 None,
-                rumps.MenuItem("Reactietest (3 minuten)...", callback=self.reactietest),
-                rumps.MenuItem("Dagoverzicht en advies...", callback=self.overzicht),
+                rumps.MenuItem("Reactietest (3 minuten)…", callback=self.reactietest),
+                rumps.MenuItem("Dagoverzicht en advies…", callback=self.overzicht),
                 inst_menu,
                 rumps.MenuItem("Hoe werkt het?", callback=self.uitleg),
                 rumps.MenuItem("Stoppen", callback=self.stoppen),
@@ -478,7 +478,7 @@ def _menubalk(dienst: Dienst) -> bool:
                 toon(self.r_nu, f"Te donker voor de camera; voorspeld: {s.get('niveau') or '-'}")
             elif s.get("wacht_op_camera"):
                 self.title = "○"
-                toon(self.r_nu, "Wacht op toestemming voor de camera...")
+                toon(self.r_nu, "Wacht op toestemming voor de camera…")
             elif s.get("kss") is not None:
                 self.title = titel(s)
                 bron = "gemeten" if s.get("bron") == "camera" else "voorspeld"
@@ -503,7 +503,7 @@ def _menubalk(dienst: Dienst) -> bool:
             toon(self.r_bed, f"Lichten uit vanavond ~{_tijd(s.get('bedtijd'))}"
                  if s.get("bedtijd") and not s.get("slaapt_volgens_planning") else "")
             geweigerd = _camera_status() == 2
-            toon(self.r_camera, "Camera-toegang openen..." if geweigerd else "")
+            toon(self.r_camera, "Camera-toegang openen…" if geweigerd else "")
             if s.get("camera_fout") and not geweigerd and s.get("kss") is None:
                 toon(self.r_nu, "Camera niet beschikbaar (laptop dicht of in gebruik?)")
             inst = dienst.planner.inst if dienst.planner else None
