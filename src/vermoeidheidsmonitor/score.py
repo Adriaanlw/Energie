@@ -1,0 +1,104 @@
+"""Combineert de signalen tot één vermoeidheidsscore van 0 tot 100."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Optional
+
+from .kenmerken import beperk
+
+FRIS = "fris"
+LICHT = "licht vermoeid"
+MOE = "moe"
+
+
+@dataclass(frozen=True)
+class Signalen:
+    perclos: float  # 0..1
+    gem_knipperduur: Optional[float]  # seconden
+    knipper_verhouding: Optional[float]  # huidige knipperfrequentie / jouw normale
+    geeuwen_5min: int
+    knikken_5min: int
+    lang_dicht_5min: int
+
+
+# (gewicht, waarde waarbij het signaal begint te tellen, waarde waarbij het maximaal telt)
+GEWICHTEN = {
+    "perclos": (0.40, 0.04, 0.20),
+    "knipperduur": (0.20, 0.15, 0.40),
+    "geeuwen": (0.20, 0.0, 3.0),
+    "knikken": (0.10, 0.0, 2.0),
+    "knipperfrequentie": (0.10, 1.0, 1.8),
+    "lang_dicht": (0.15, 0.0, 2.0),
+}
+
+
+def _lineair(x: float, laag: float, hoog: float) -> float:
+    return beperk((x - laag) / (hoog - laag))
+
+
+def bijdragen(s: Signalen) -> dict[str, float]:
+    """Bijdrage per signaal (0..gewicht), handig om te laten zien waaróm je moe lijkt."""
+    waarden = {
+        "perclos": s.perclos,
+        "knipperduur": s.gem_knipperduur,
+        "geeuwen": float(s.geeuwen_5min),
+        "knikken": float(s.knikken_5min),
+        "knipperfrequentie": s.knipper_verhouding,
+        "lang_dicht": float(s.lang_dicht_5min),
+    }
+    uit = {}
+    for naam, (gewicht, laag, hoog) in GEWICHTEN.items():
+        x = waarden[naam]
+        uit[naam] = 0.0 if x is None else gewicht * _lineair(x, laag, hoog)
+    return uit
+
+
+def ruwe_score(s: Signalen, gevoeligheid: float = 1.0) -> float:
+    return 100.0 * beperk(sum(bijdragen(s).values()) * gevoeligheid)
+
+
+class ScoreVolger:
+    """Vloeiende score (exponentieel gemiddelde) met niveaus met hysterese."""
+
+    def __init__(self, tijdconstante_s: float, grens_licht: float, grens_moe: float, hysterese: float):
+        self.tau = tijdconstante_s
+        self.grens_licht = grens_licht
+        self.grens_moe = grens_moe
+        self.hysterese = hysterese
+        self.score: Optional[float] = None
+        self.niveau: Optional[str] = None
+        self._t: Optional[float] = None
+
+    def reset(self) -> None:
+        self.score = None
+        self.niveau = None
+        self._t = None
+
+    def update(self, t: float, ruw: float) -> float:
+        if self.score is None or self._t is None:
+            self.score = ruw
+        else:
+            dt = max(0.0, t - self._t)
+            alfa = 1.0 - math.exp(-dt / self.tau)
+            self.score += alfa * (ruw - self.score)
+        self._t = t
+        self.niveau = self._bepaal_niveau(self.score)
+        return self.score
+
+    def _bepaal_niveau(self, score: float) -> str:
+        h = self.hysterese
+        huidig = self.niveau
+        if huidig == MOE:
+            if score >= self.grens_moe - h:
+                return MOE
+            return LICHT if score >= self.grens_licht - h else FRIS
+        if huidig == LICHT:
+            if score >= self.grens_moe:
+                return MOE
+            return LICHT if score >= self.grens_licht - h else FRIS
+        # FRIS of nog geen niveau
+        if score >= self.grens_moe:
+            return MOE
+        return LICHT if score >= self.grens_licht else FRIS

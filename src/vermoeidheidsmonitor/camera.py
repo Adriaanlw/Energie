@@ -1,0 +1,62 @@
+"""Webcam openen, met duidelijke foutmeldingen."""
+
+from __future__ import annotations
+
+import sys
+
+import cv2
+
+
+class CameraFout(RuntimeError):
+    pass
+
+
+def _backend() -> int:
+    if sys.platform == "darwin":
+        return cv2.CAP_AVFOUNDATION
+    if sys.platform == "win32":
+        return cv2.CAP_DSHOW  # start veel sneller dan de standaard op Windows
+    return cv2.CAP_ANY
+
+
+def open_camera(index: int, breedte: int = 1280, hoogte: int = 720) -> cv2.VideoCapture:
+    cap = cv2.VideoCapture(index, _backend())
+    if not cap.isOpened():
+        cap.release()
+        cap = cv2.VideoCapture(index)
+    if not cap.isOpened():
+        hint = ""
+        if sys.platform == "darwin":
+            hint = (
+                "\nOp een Mac: Systeeminstellingen > Privacy en beveiliging > Camera, "
+                "en zet de camera aan voor Terminal (of het programma waarmee je dit start)."
+            )
+        elif sys.platform == "win32":
+            hint = "\nOp Windows: Instellingen > Privacy en beveiliging > Camera, en sta bureaubladapps toe."
+        raise CameraFout(
+            f"Camera {index} kon niet worden geopend. Gebruikt een ander programma (Zoom, Teams) hem misschien?"
+            f"{hint}\nProbeer eventueel een ander nummer met --camera 1 (zie --zoek-cameras)."
+        )
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, breedte)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, hoogte)
+    # Eerste beelden zijn vaak zwart terwijl de camera opstart.
+    for _ in range(5):
+        ok, _beeld = cap.read()
+        if ok:
+            break
+    else:
+        cap.release()
+        raise CameraFout(f"Camera {index} geeft geen beeld. Controleer de cameratoestemming.")
+    return cap
+
+
+def zoek_cameras(maximum: int = 6) -> list[tuple[int, int, int]]:
+    gevonden = []
+    for i in range(maximum):
+        cap = cv2.VideoCapture(i, _backend())
+        if cap.isOpened():
+            ok, beeld = cap.read()
+            if ok and beeld is not None:
+                gevonden.append((i, beeld.shape[1], beeld.shape[0]))
+        cap.release()
+    return gevonden

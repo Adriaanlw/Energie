@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vermoeidheidsmonitor"
+version = "1.0.0"
+description = "Ziet via je webcam of je moe wordt (lokaal, met MediaPipe)."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mediapipe>=0.10.14",
+    "opencv-python>=4.8",
+    "numpy>=1.24",
+    "plyer>=2.1; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+vermoeidheidsmonitor = "vermoeidheidsmonitor.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+vermoeidheidsmonitor = ["modellen/*.task"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
