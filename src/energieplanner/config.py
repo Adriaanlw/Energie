@@ -48,6 +48,7 @@ class Instellingen:
     helder_sleutel: Optional[str] = None  # de publishable/anon key (bedoeld om in een app te staan)
     helder_email: Optional[str] = None
     helder_spaces: list[str] = field(default_factory=list)  # leeg = alle spaces in Helder
+    helder_spaces_uit: list[str] = field(default_factory=list)  # deze spaces nooit (bijv. diensten van een ander)
     agenda_negeer: list[str] = field(default_factory=lambda: ["verjaardag", "herinnering"])
     voorbereiding_min: int = 60  # tijd tussen opstaan en je eerste afspraak (incl. reizen)
     herinneringen: bool = True  # meldingen voor licht, koffie, dimmen, bedtijd en fasen

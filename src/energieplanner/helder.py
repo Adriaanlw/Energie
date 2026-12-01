@@ -199,16 +199,18 @@ class HelderKoppeling:
 
 def naar_verplichtingen(
     afspraken: Iterable[dict], tz: tzinfo, van: date, tot: date,
-    spaces: Iterable[str] = (), negeer: Iterable[str] = (),
+    spaces: Iterable[str] = (), negeer: Iterable[str] = (), uitsluiten: Iterable[str] = (),
 ) -> list[Verplichting]:
     """Helder-afspraken -> verplichtingen. Hele-dag-items en 'gedaan' tellen niet."""
     patronen = [re.compile(p, re.IGNORECASE) for p in negeer]
     gekozen = {s.lower() for s in spaces}
+    weg = {s.lower() for s in uitsluiten}
     uit = []
     for e in afspraken:
         if e.get("allDay") or not e.get("time") or not e.get("date"):
             continue
-        if gekozen and str(e.get("role") or "").lower() not in gekozen:
+        space = str(e.get("role") or "").lower()
+        if (gekozen and space not in gekozen) or space in weg:
             continue
         titel = str(e.get("title") or "")
         if any(p.search(titel) for p in patronen):

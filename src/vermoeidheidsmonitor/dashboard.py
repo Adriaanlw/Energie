@@ -29,6 +29,7 @@ INSTELBAAR = {
     "agenda": lambda v: None if v in (None, "", "geen") else str(v),
     "agenda_kalenders": list,
     "helder_spaces": list,
+    "helder_spaces_uit": list,
     "wektijd": lambda v: None if v in (None, "") else str(v),
     "slaapbehoefte_u": lambda v: None if v in (None, "") else float(v),
     "voorbereiding_min": int,
@@ -140,6 +141,7 @@ def overzicht(planner, live: Optional[dict] = None) -> dict:
             "antwoorden": (inst.vragenlijst or {}).get("antwoorden"),
             "wekker_op_vrije_dagen": inst.wekker_op_vrije_dagen,
         },
+        "dutje_bezig": _t(__import__("energieplanner.dagboek", fromlist=["x"]).dutje_bezig(planner.map)),
         "cafeine": {"tekst": cafe.tekst, "nu_mg": round(cafe.nu_mg), "soorten": {k: v[0] for k, v in CAFEINE_MG.items()}},
         "persoonlijk": {
             "kalibratie": None if not kal else {"dagen": kal.dagen, "uren": round(kal.uren, 1)},
@@ -152,6 +154,7 @@ def overzicht(planner, live: Optional[dict] = None) -> dict:
             "helder_url": inst.helder_url,
             "helder_email": inst.helder_email,
             "helder_spaces": inst.helder_spaces,
+            "helder_spaces_uit": inst.helder_spaces_uit,
             "mac_kalenders": kalenders,
             "mac_gekozen": inst.agenda_kalenders,
             "verplichtingen": [
@@ -173,7 +176,7 @@ def overzicht(planner, live: Optional[dict] = None) -> dict:
 def verwerk_actie(planner, pad: str, data: dict, acties: dict[str, Callable]) -> dict:
     from energieplanner import config as cfg
     from energieplanner.chronotype import rmeq_uitslag
-    from energieplanner.dagboek import log_cafeine, log_dutje
+    from energieplanner.dagboek import log_cafeine
     from energieplanner.kalibratie import voeg_zelfinschatting_toe
 
     inst = planner.inst
@@ -185,9 +188,16 @@ def verwerk_actie(planner, pad: str, data: dict, acties: dict[str, Callable]) ->
         mg = log_cafeine(planner.map, nu, data["soort"], float(data.get("aantal", 1)))
         return {"ok": True, "tekst": f"Genoteerd: ~{mg:.0f} mg cafeïne."}
     if pad == "/api/dutje":
-        log_dutje(planner.map, nu, int(data["minuten"]))
+        from energieplanner.dagboek import dutje_bezig, start_dutje, stop_dutje
+
+        if dutje_bezig(planner.map) is None:
+            start_dutje(planner.map, nu)
+            return {"ok": True, "tekst": "Slaap lekker. Druk op 'Ik ben wakker' als je opstaat."}
+        minuten = stop_dutje(planner.map, nu)
         planner._laatste_poging = datetime.min  # meteen opnieuw rekenen
-        return {"ok": True, "tekst": "Dutje genoteerd."}
+        if minuten is None:
+            return {"ok": True, "tekst": "Niet opgeslagen (korter dan 5 min of langer dan 4 uur)."}
+        return {"ok": True, "tekst": f"Dutje opgeslagen: ~{minuten} min geslapen."}
     if pad == "/api/vragenlijst":
         score, cat = rmeq_uitslag([int(x) for x in data["antwoorden"]])
 

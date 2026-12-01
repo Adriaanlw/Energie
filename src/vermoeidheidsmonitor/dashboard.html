@@ -84,8 +84,7 @@ details summary{cursor:pointer;font-weight:600;margin:6px 0}
       <div class="knoppen">
         <select id="koffiesoort" style="width:auto"></select><button class="knop" id="koffie">+ Cafeïne</button>
       </div>
-      <div class="klein" style="margin-top:12px">Dutje net gedaan:</div>
-      <div class="knoppen" style="margin-top:4px;display:grid;grid-template-columns:repeat(5,1fr)" id="dutjes"></div>
+      <div class="knoppen" style="margin-top:8px"><button class="knop" id="dutje">Ik ga een dutje doen</button></div>
       <div class="knoppen" style="margin-top:8px"><button class="knop blauw" id="pvt">Reactietest (3 min)</button></div>
     </section>
     <section class="kaart k12 grafiek" id="curve"></section>
@@ -225,8 +224,8 @@ function toonAgenda(d){
        <button class="knop" id="hstap2">2. Inloggen</button>
        <input type="password" id="hcode" placeholder="3. Herstelsleutel (wordt niet bewaard)">
        <button class="knop blauw" id="hstap3">3. Koppelen</button>
-       <div class="klein" style="margin-top:6px">Alleen deze spaces van Helder (leeg = alle):</div>
-       <input type="text" id="hspaces" value="${esc((a.helder_spaces||[]).join(", "))}" placeholder="bijv. Werk">
+       <div class="klein" style="margin-top:6px">Deze spaces van Helder NIET gebruiken (bijv. diensten van iemand anders):</div>
+       <input type="text" id="hspacesuit" value="${esc((a.helder_spaces_uit||[]).join(", "))}" placeholder="bijv. Moeder">
      </details>
      ${a.mac_kalenders.length?`<details><summary>Apple Agenda: kies agenda's</summary><div class="opties" id="kalkeuze">${kal}</div>
        <button class="knop" id="kalopslaan" style="margin-top:8px">Opslaan</button></details>`:""}
@@ -243,7 +242,7 @@ function toonAgenda(d){
   $("#hstap1").onclick=()=>post("/api/helder/mail",{url:$("#hurl").value,sleutel:$("#hsleutel").value,email:$("#hmail").value});
   $("#hstap2").onclick=()=>post("/api/helder/link",{link:$("#hlink").value});
   $("#hstap3").onclick=()=>{post("/api/helder/herstelsleutel",{code:$("#hcode").value}); $("#hcode").value="";};
-  $("#hspaces").onchange=e=>post("/api/instelling",{sleutel:"helder_spaces",waarde:e.target.value.split(",").map(s=>s.trim()).filter(Boolean)});
+  $("#hspacesuit").onchange=e=>post("/api/instelling",{sleutel:"helder_spaces_uit",waarde:e.target.value.split(",").map(s=>s.trim()).filter(Boolean)});
   if($("#kalopslaan")) $("#kalopslaan").onclick=()=>post("/api/instelling",{sleutel:"agenda_kalenders",waarde:[...document.querySelectorAll("#kalkeuze input:checked")].map(x=>x.value)});
   $("#instopslaan").onclick=async()=>{await post("/api/instelling",{sleutel:"menubalk",waarde:$("#menubalk").value});
     await post("/api/instelling",{sleutel:"wektijd",waarde:$("#wektijd").value});
@@ -257,8 +256,7 @@ function knoppen(d){
   [...$("#kssknoppen").children].forEach((b,i)=>b.onclick=()=>post("/api/voel",{kss:i+1}));
   $("#koffiesoort").innerHTML=Object.entries(d.cafeine.soorten).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("");
   $("#koffie").onclick=()=>post("/api/cafeine",{soort:$("#koffiesoort").value});
-  $("#dutjes").innerHTML=[10,20,30,60,90].map(m=>`<button class="knop" data-m="${m}">${m}′</button>`).join("");
-  $("#dutjes").querySelectorAll("button").forEach(b=>b.onclick=()=>post("/api/dutje",{minuten:+b.dataset.m}));
+  $("#dutje").onclick=()=>post("/api/dutje",{});
   $("#pvt").onclick=()=>post("/api/pvt",{});
 }
 
@@ -266,7 +264,9 @@ async function laad(){
   try { const r=await fetch("/api/overzicht"); data=await r.json(); } catch(e){ return; }
   if (data.fout){ $("#nu").innerHTML=`<h2>Nu</h2><p>${esc(data.fout)}</p>`; return; }
   $("#datum").textContent=new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long"});
-  knoppen(data); toonNu(data); toonCurve(data); toonAdvies(data); toonRitme(data); toonSlaap(data);
+  knoppen(data);
+  $("#dutje").textContent = data.dutje_bezig ? `Ik ben wakker (dutje sinds ${uu(data.dutje_bezig)})` : "Ik ga een dutje doen";
+  toonNu(data); toonCurve(data); toonAdvies(data); toonRitme(data); toonSlaap(data);
   toonPersoonlijk(data);
   // Niet verversen terwijl je iets invult of een uitklapblok open hebt.
   const bezig = el => el.contains(document.activeElement) || el.querySelector("details[open]");

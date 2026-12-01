@@ -63,7 +63,8 @@ def _laad_agenda(inst: cfg.Instellingen, van: date, tot: date) -> tuple[list[Ver
                 return [], "Helder is nog niet gekoppeld (dashboard > Agenda)."
             koppeling = HelderKoppeling(inst.helder_url, inst.helder_sleutel, cfg.data_map())
             return naar_verplichtingen(
-                koppeling.afspraken(), inst.tz, van, tot, inst.helder_spaces, inst.agenda_negeer
+                koppeling.afspraken(), inst.tz, van, tot, inst.helder_spaces, inst.agenda_negeer,
+                inst.helder_spaces_uit,
             ), None
         if inst.agenda == "mac":
             if not inst.agenda_kalenders:

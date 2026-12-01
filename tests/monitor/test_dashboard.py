@@ -39,6 +39,7 @@ def test_dashboard_toont_en_noteert(server):
     html = urllib.request.urlopen("http://127.0.0.1:47232/", timeout=10).read().decode()
     assert "<title>Energie</title>" in html
     data = json.loads(urllib.request.urlopen("http://127.0.0.1:47232/api/overzicht", timeout=30).read())
+    assert "dutje_bezig" in data
     assert data["dag"]["curve"] and "kss" in data["nu"]
     assert _post("/api/voel", {"kss": 4})["ok"]
     assert _post("/api/cafeine", {"soort": "espresso"})["ok"]
@@ -82,3 +83,34 @@ def test_apple_agenda_zonder_gekozen_agendas_gebruikt_niets(tmp_path):
     inst = cfg.Instellingen(agenda="mac", agenda_kalenders=[])
     verpl, melding = _laad_agenda(inst, datetime(2026, 12, 1).date(), datetime(2026, 12, 20).date())
     assert verpl == [] and "nog geen agenda's gekozen" in melding
+
+
+def test_dutje_start_stop_zonder_gokken(tmp_path):
+    from zoneinfo import ZoneInfo
+
+    from energieplanner.dagboek import dutje_bezig, start_dutje, stop_dutje
+
+    tz = ZoneInfo("Europe/Amsterdam")
+    t = datetime(2026, 12, 2, 14, 0, tzinfo=tz)
+    start_dutje(tmp_path, t)
+    assert dutje_bezig(tmp_path) is not None
+    assert stop_dutje(tmp_path, t + timedelta(minutes=30)) == 20  # 30 min gelegen - 10 min inslapen
+    assert dutje_bezig(tmp_path) is None
+    start_dutje(tmp_path, t)
+    assert stop_dutje(tmp_path, t + timedelta(minutes=10)) == 6  # kort: hooguit 40% eraf
+    assert len(lees_dutjes(tmp_path, tz)) == 2
+
+
+def test_helder_space_uitsluiten():
+    from zoneinfo import ZoneInfo
+
+    from energieplanner.helder import naar_verplichtingen
+
+    tz = ZoneInfo("Europe/Amsterdam")
+    afspraken = [
+        {"kind": "event", "title": "Les", "date": "2026-12-03", "time": "09:00", "role": "Persoonlijk"},
+        {"kind": "event", "title": "Dienst", "date": "2026-12-03", "time": "06:30", "role": "Moeder"},
+    ]
+    v = naar_verplichtingen(afspraken, tz, datetime(2026, 12, 1).date(), datetime(2026, 12, 9).date(),
+                            uitsluiten=["moeder"])
+    assert [x.titel for x in v] == ["Les"]

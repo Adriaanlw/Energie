@@ -109,6 +109,39 @@ def log_dutje(map_: Path, einde: datetime, minuten: int) -> None:
         w.writerow([start.isoformat(timespec="minutes"), einde.isoformat(timespec="minutes")])
 
 
+# Inslaaptijd bij een dutje: bij gezonde, uitgeruste volwassenen meestal 5-15 minuten (hoe
+# slaperiger, hoe sneller). We nemen 10 minuten, en nooit meer dan 40% van de tijd die je lag.
+DUTJE_INSLAAP_MIN = 10.0
+
+
+def start_dutje(map_: Path, t: datetime) -> None:
+    """'Ik ga een dutje doen': onthoudt het begin."""
+    map_.mkdir(parents=True, exist_ok=True)
+    _pad(map_, "dutje_bezig.txt").write_text(t.isoformat(timespec="minutes"), encoding="utf-8")
+
+
+def dutje_bezig(map_: Path) -> Optional[datetime]:
+    pad = _pad(map_, "dutje_bezig.txt")
+    try:
+        return datetime.fromisoformat(pad.read_text(encoding="utf-8").strip()) if pad.exists() else None
+    except ValueError:
+        return None
+
+
+def stop_dutje(map_: Path, t: datetime) -> Optional[int]:
+    """'Ik ben wakker': slaat het dutje op. Geeft de geschatte slaapminuten (of None)."""
+    begin = dutje_bezig(map_)
+    _pad(map_, "dutje_bezig.txt").unlink(missing_ok=True)
+    if begin is None:
+        return None
+    gelegen = (t - begin).total_seconds() / 60
+    if gelegen < 5 or gelegen > 4 * 60:
+        return None  # vergeten te stoppen of per ongeluk: niet opslaan
+    geslapen = gelegen - min(DUTJE_INSLAAP_MIN, 0.4 * gelegen)
+    log_dutje(map_, t, int(round(geslapen)))
+    return int(round(geslapen))
+
+
 def lees_dutjes(map_: Path, tz: tzinfo) -> list[Episode]:
     pad = _pad(map_, "dutjes.csv")
     if not pad.exists():

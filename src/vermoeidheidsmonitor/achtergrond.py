@@ -392,9 +392,7 @@ def _menubalk(dienst: Dienst) -> bool:
 
             for soort, (naam, _mg) in CAFEINE_MG.items():
                 koffie.add(rumps.MenuItem(naam, callback=self.maak_koffie(soort)))
-            dutje = rumps.MenuItem("Dutje net gedaan")
-            for m in (10, 20, 30, 60, 90):
-                dutje.add(rumps.MenuItem(f"{m} minuten", callback=self.maak_dutje(m)))
+            dutje = self.r_dutje = rumps.MenuItem("Ik ga een dutje doen", callback=self.dutje)
             self.menu = [
                 self.r_dashboard,
                 None,
@@ -438,17 +436,23 @@ def _menubalk(dienst: Dienst) -> bool:
 
             return klik
 
-        def maak_dutje(self, minuten: int):
-            def klik(_):
-                from energieplanner.dagboek import log_dutje
+        def dutje(self, _):
+            from energieplanner.dagboek import dutje_bezig, start_dutje, stop_dutje
 
-                inst = cfg.laad(planner_map())
-                log_dutje(planner_map(), datetime.now(inst.tz), minuten)
-                if dienst.planner:
-                    dienst.planner._laatste_poging = datetime.min
-                melding("Dutje genoteerd", f"{minuten} minuten; je energiecurve wordt bijgewerkt.")
-
-            return klik
+            inst = cfg.laad(planner_map())
+            nu = datetime.now(inst.tz)
+            if dutje_bezig(planner_map()) is None:
+                start_dutje(planner_map(), nu)
+                dienst.lus.pauzeer(240, "dutje")  # camera uit tijdens je dutje
+                self.r_dutje.title = "Ik ben wakker (dutje stoppen)"
+                return
+            minuten = stop_dutje(planner_map(), nu)
+            dienst.lus.hervat(alleen_reden="dutje")
+            self.r_dutje.title = "Ik ga een dutje doen"
+            if dienst.planner:
+                dienst.planner._laatste_poging = datetime.min
+            if minuten:
+                melding("Dutje opgeslagen", f"~{minuten} minuten geslapen; je energiecurve wordt bijgewerkt.")
 
         def maak_voel(self, k: int):
             def klik(_):
