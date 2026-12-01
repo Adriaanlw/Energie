@@ -1,5 +1,5 @@
 #!/bin/bash
-# Dubbelklik om te starten. Extra opties kun je achter de regel hieronder zetten, bijv. --bril
+# Opent het venster met camerabeeld en score (de achtergronddienst pauzeert zolang het open is).
 cd "$(dirname "$0")"
 if [ ! -x .venv/bin/vermoeidheidsmonitor ]; then
   echo "Nog niet geinstalleerd. Dubbelklik eerst op installeer_mac.command."

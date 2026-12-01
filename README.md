@@ -1,188 +1,137 @@
-# Vermoeidheidsmonitor
+# Energie
 
-Een programma voor Mac en Windows dat via je webcam ziet of je moe wordt.
-Bij vermoeidheid krijg je een melding om pauze te nemen.
+Twee programma's die samenwerken. Alles draait op je eigen computer.
 
-**Alles blijft op je eigen computer.** Er wordt geen beeld opgeslagen of
-verstuurd. Alleen een paar getallen (je score per 10 seconden en je persoonlijke
-referentie) worden lokaal bewaard.
+| Onderdeel | Wat het doet |
+|---|---|
+| **Vermoeidheidsmonitor** (de sensor) | Ziet via je webcam hoe slaperig je nu bent: hoe lang je ogen dicht zijn, hoe traag je knippert, of je geeuwt of knikt. |
+| **Energieplanner** (de voorspeller) | Voorspelt je alertheid over de dag met het wetenschappelijke driefasenmodel (slaapdruk + biologische klok + slaapinertie), en geeft slaap-, licht- en reisadvies. |
 
----
+Samen: de planner voorspelt, de camera meet, en de planner leert van die metingen hoe jouw klok
+echt loopt.
 
-## Installeren
+Je hoeft niets te starten. Na de installatie draait alles op de achtergrond en zie je
+rechtsboven in je menubalk een bolletje met je niveau:
 
-### Mac
-1. Installeer Python 3.10 of nieuwer via <https://www.python.org/downloads/>
-   (als je dat nog niet hebt).
-2. Dubbelklik op **`installeer_mac.command`**.
-   Weigert macOS het bestand? Klik er dan met de rechtermuisknop op en kies **Open**.
-3. Start het programma met **`start_mac.command`**, of met
-   **`start_mac_bril.command`** als je je bril op hebt.
-4. De eerste keer vraagt macOS om cameratoegang voor Terminal. Klik op **Sta toe**.
-   Heb je per ongeluk geweigerd? Ga dan naar *Systeeminstellingen → Privacy en
-   beveiliging → Camera* en zet Terminal aan.
-
-### Windows
-1. Installeer Python 3.10 of nieuwer via <https://www.python.org/downloads/>
-   en vink tijdens de installatie **"Add python.exe to PATH"** aan.
-2. Dubbelklik op **`installeer_windows.bat`**.
-3. Start het programma met **`start_windows.bat`**, of met **`start_windows_bril.bat`**.
-
-### Handmatig (voor wie dat liever doet)
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -e .
-.venv/bin/vermoeidheidsmonitor
-```
-
----
-
-## Gebruik
-
-Ga gewoon achter je computer zitten. Het venster toont je camerabeeld met de
-gevolgde ogen en rechts je score:
-
-| Niveau | Score | Betekenis |
+| | Niveau | KSS (Karolinska Sleepiness Scale) |
 |---|---|---|
-| **Fris** | 0–35 | Niets aan de hand |
-| **Licht vermoeid** | 35–60 | Eerste signalen |
-| **Moe** | 60–100 | Je krijgt een melding om pauze te nemen (hooguit eens per 20 minuten) |
+| 🟢 | alert | 1-4 |
+| 🟡 | redelijk alert | 5 |
+| 🟠 | slaperig | 6-7 |
+| 🔴 | zeer slaperig | 7-9 |
+| ⏸ | gepauzeerd (camera vrij) | |
 
-Vallen je ogen langer dan anderhalve seconde dicht, dan krijg je meteen een melding.
+Klik op het bolletje voor je fase ("ochtendpiek tot 11:20"), hoe lang je nog alert blijft,
+je bedtijd, en knoppen om te pauzeren.
 
-**Toetsen in het venster**
+---
 
-| Toets | Wat het doet |
-|---|---|
-| `Q` of `Esc` | Stoppen |
-| `P` | Pauze (bijvoorbeeld tijdens een videogesprek) |
-| `V` | Camerabeeld verbergen of tonen; het meten gaat door |
-| `K` | "Ik ben nu uitgerust": meet je ogen opnieuw en gebruik die meting als nieuwe referentie |
+## Installeren (Mac): eenmalig, ongeveer 10 minuten
 
-**Handige opties** (zet ze achter het startcommando, bijvoorbeeld `./start_mac.command --geen-venster`)
+**1. Python installeren**
+Ga naar <https://www.python.org/downloads/>, download de nieuwste versie voor macOS en
+installeer die (gewoon steeds op "Ga door" klikken).
 
-| Optie | Wat het doet |
-|---|---|
-| `--bril` | Voor als je een bril draagt (zie hieronder) |
-| `--geen-venster` | Draait onzichtbaar op de achtergrond; je krijgt alleen meldingen |
-| `--verberg-video` | Start met verborgen camerabeeld |
-| `--gevoeligheid laag/normaal/hoog` | Hoe snel je als moe wordt aangemerkt |
-| `--geen-geluid` | Meldingen zonder geluid |
-| `--camera 1` | Een andere camera gebruiken (`--zoek-cameras` toont welke er zijn) |
-| `--rapport` | Toont het dagrapport van vandaag. Voor een andere dag: `--rapport 2026-12-01` |
-| `--opnieuw-kalibreren` | Vergeet je opgeslagen referentie en begin opnieuw |
+**2. Dit project downloaden en installeren**
+1. Download dit project als ZIP (op GitHub: groene knop **Code → Download ZIP**) en pak het
+   uit, bijvoorbeeld in je map Documenten.
+2. Klik met de **rechtermuisknop** op `installeer_mac.command` en kies **Open** (de eerste
+   keer weigert macOS een dubbelklik op gedownloade scripts). Bevestig met **Open**.
+3. Wacht tot het klaar is. macOS vraagt om toegang tot de **camera** voor "Energie": klik op
+   **Sta toe**.
 
-Voorbeeld van het dagrapport:
+Rechtsboven verschijnt nu het bolletje. Het start voortaan vanzelf bij het inloggen.
+
+**3. Slaapgegevens koppelen (Apple Watch / iPhone)**
+Je hebt Health Auto Export al. Zo stel je het in:
+1. Open Health Auto Export → **Automations** → nieuwe automatisering → **iCloud Drive**.
+2. Kies als gegevens: **Sleep Analysis**, **Time in Daylight**, **Apple Exercise Time**,
+   **Step Count** en **Heart Rate**. Formaat **JSON**, periode **dagelijks**.
+3. Kies als map bijvoorbeeld `iCloud Drive/Health Auto Export`.
+4. Open op je Mac **Terminal** (via Spotlight: ⌘-spatie, typ "Terminal") en typ:
+   ```bash
+   energieplanner instellen --slaapbron "~/Library/Mobile Documents/com~apple~CloudDocs/Health Auto Export"
+   ```
+   Staat de map ergens anders, sleep hem dan naar het Terminal-venster om het pad te krijgen.
+
+Geen Health Auto Export? Exporteer dan in de Gezondheid-app → je profielfoto →
+**Exporteer alle gezondheidsgegevens**, pak `export.zip` uit en gebruik `export.xml` als slaapbron.
+
+**4. Agenda koppelen (aanbevolen)**
+```bash
+energieplanner instellen --agenda mac --voorbereiding 60
 ```
-Tijd    Score                                  Niveau
-09:00    12.3  ####..........................  fris
-13:30    48.0  ##############................  licht vermoeid (2x gegeeuwd)
-15:00    66.1  ####################..........  moe
-```
+macOS vraagt één keer om toegang tot je agenda. Wil je alleen bepaalde agenda's laten meetellen:
+`--kalenders Werk,Studie`. `--voorbereiding` is het aantal minuten tussen opstaan en je eerste
+afspraak, inclusief reizen.
+
+Daarmee weet de planner hoe laat je op moet. Zonder ochtendverplichtingen schuift hij je
+wektijd langzaam naar je natuurlijke ritme. Komt er een vroege verplichting aan, dan begint hij
+een paar dagen vooraf met elke dag een half uur eerder.
+
+**Windows** werkt ook: gebruik `installeer_windows.bat`. Er is daar geen menubalk-bolletje,
+alleen meldingen. Let op: op Windows kan maar één programma tegelijk de camera gebruiken.
+Pauzeer voor een videogesprek met `energie pauze 60`.
 
 ---
 
-## Hoe het werkt
+## Dagelijks gebruik
 
-1. **Gezicht volgen.** Google's MediaPipe Face Landmarker vindt in elk
-   camerabeeld 478 punten op je gezicht. Het model staat in
-   `src/vermoeidheidsmonitor/modellen/` en draait offline.
-2. **Signalen meten:**
-   - **Ogen dicht (PERCLOS):** het percentage tijd dat je ogen voor minstens
-     80% dicht zijn. Dit is de best onderzochte maat voor slaperigheid en telt
-     het zwaarst mee.
-   - **Trage knipperingen:** de gemiddelde knipperduur. Een frisse knipper duurt
-     ongeveer 0,15 seconde, een vermoeide 0,3 tot 0,5 seconde.
-   - **Knipperfrequentie** ten opzichte van wat voor jou normaal is.
-   - **Geeuwen:** de mond staat langer dan 1,5 seconde wijd open. Praten telt niet mee.
-   - **Knikken:** je hoofd zakt weg en schiet terug.
-   - **Ogen vielen dicht:** je ogen zijn langer dan 1,5 seconde dicht.
-3. **Ooglidmeting:** hiervoor worden twee onafhankelijke methoden gecombineerd:
-   de meetkunde van de ooglidpunten (de *Eye Aspect Ratio*) en de knippermaat
-   die het model zelf geeft. Daardoor is de meting stabieler.
-4. **Score:** de signalen worden gewogen opgeteld tot een getal van 0 tot 100 en
-   over ongeveer 20 seconden gemiddeld, zodat één keer knipperen of geeuwen
-   geen alarm geeft.
+Niets. Kijk af en toe naar het bolletje en lees de meldingen:
 
-### Kalibreren: wat als je bij de start al moe bent?
+* licht: daglichtlamp of naar buiten binnen een uur na het opstaan,
+* je ochtendpiek, middagdip en tweede piek als ze beginnen,
+* je laatste koffie (8 uur voor bedtijd),
+* licht dimmen (2,5 uur voor bedtijd) en naar bed,
+* een waarschuwing als je erg slaperig wordt of je ogen dichtvallen.
 
-Het programma meet niet "hoe je eruitziet als je uitgerust bent". Het meet hoe ver
-**je ogen open gaan op hun meest open momenten**. Ook als je moe bent, zijn je
-ogen tussen het knipperen en wegzakken door regelmatig gewoon helemaal open.
-Moeheid zie je vooral aan **hoe vaak en hoe lang** je ogen (half) dicht zijn,
-en dat wordt pas daarna gemeten. Een test in `tests/test_monitor.py` controleert
-precies dit: een sessie die vermoeid begint, wordt toch als "moe" herkend.
+Wil je meer zien? Dubbelklik op `vandaag_mac.command`, of kies in het menu van het bolletje
+**Dagoverzicht en advies**. In Terminal kan ook:
 
-Daarnaast:
-- Je referentie wordt **opgeslagen** en over meerdere dagen langzaam bijgesteld.
-  Een vermoeide sessie mag de referentie maar half zo hard omlaag trekken als een
-  frisse sessie hem omhoog trekt. Eén vermoeide start weegt na een paar dagen
-  dus nauwelijks nog mee.
-- Ben je wél fris en wil je opnieuw beginnen? Druk op **`K`**. Die meting telt
-  dan volledig als je nieuwe referentie.
-- De eerste keer duurt het kalibreren 30 seconden. Daarna wordt je opgeslagen
-  profiel meteen gebruikt.
-
-### Bril
-
-Een bril is geen probleem, maar start het programma dan met **`--bril`** (of
-met `start_mac_bril.command` of `start_windows_bril.bat`). Dat doet twee dingen:
-- Er wordt een **apart profiel** bijgehouden voor met en zonder bril. Glazen
-  veranderen voor de camera hoe je ogen eruitzien, dus anders zou de referentie
-  steeds verspringen.
-- De knippermaat van het model krijgt meer gewicht dan de randpunten van de
-  ogen, omdat die randpunten door de glazen en het montuur minder precies zijn.
-
-Tips: zorg voor licht van voren (niet een raam achter je) en voorkom felle
-reflecties in je glazen, bijvoorbeeld door het scherm iets minder fel te zetten
-of de camera iets hoger te plaatsen. Zonnebrillen en sterk getinte glazen werken niet.
-
-### Wat het niet kan
-
-Het programma geeft een goede indicatie, maar het is geen medisch hulpmiddel.
-Slecht licht, wegkijken of een camera die schuin staat maken de meting minder
-nauwkeurig. Kijk je ver opzij (meer dan 35 graden), dan meet het programma
-tijdelijk je ogen niet en meldt het "hoofd te ver gedraaid".
-
----
-
-## Waar staan mijn gegevens?
-
-| Systeem | Map |
+| Opdracht | Wat je ziet |
 |---|---|
-| Mac | `~/Library/Application Support/Vermoeidheidsmonitor/` |
-| Windows | `%APPDATA%\Vermoeidheidsmonitor\` |
-
-Daarin vind je `profiel.json` (of `profiel_bril.json`) en de map `logboek/`
-met één CSV-bestand per dag, dat je in Excel of Numbers kunt openen. Verwijder
-de map om alles te wissen.
+| `energieplanner` | energiecurve van vandaag, je fase en hoe lang nog |
+| `energieplanner planning` | wektijden en bedtijden voor de komende 2 weken, met reden |
+| `energieplanner advies` | slaap- en lichtadvies voor vandaag (met zon op/onder in Groningen) |
+| `energieplanner dagen` | dagen vergelijken: slaap, slaapschuld, daglicht, sport, gemeten slaperigheid, en wat samenhangt |
+| `energieplanner chronotype` | ochtend- of avondmens (MCTQ) |
+| `energieplanner reis --naar Tokyo --vertrek 2027-03-01 --terug 2027-03-15` | jetlagplan: wanneer licht zoeken/vermijden en slapen |
+| `energieplanner scenario later 2` | wat te doen als je 2 uur later naar bed gaat |
+| `energieplanner scenario eerder 1.5 --dagen 3` | wat te doen als je 3 dagen 1,5 uur eerder op moet |
+| `energieplanner kalibreer` | model persoonlijk maken met de camerametingen (na ~1 week) |
+| `energie pauze 30` / `energie hervat` / `energie status` | de achtergronddienst besturen |
+| `vermoeidheidsmonitor` | venster met camerabeeld en alle metingen |
 
 ---
+
+## Hoe het zich aan jou aanpast
+
+| Wat | Hoe | Vanaf |
+|---|---|---|
+| Je ogen (bril, lenzen, vieze glazen) | De camera vergelijkt je ogen steeds met hoe ze er de laatste minuten op hun meest open momenten uitzagen | direct, binnen ~3 min aangepast |
+| Je biologische klok | Volgt je slaaptijden, maar traag (max ~1 uur per dag), zoals de echte klok | na een paar nachten |
+| Onregelmatige nachten | Eén late nacht schuift de klok maar deels; de onzekerheid (bandbreedte) wordt groter | direct |
+| Slaapbehoefte | Gemiddelde slaap op vrije dagen; later ook: na hoeveel slaap was je het alertst | ~2 weken |
+| Chronotype | MCTQ: midden van je slaap op vrije dagen, gecorrigeerd voor inhaalslaap | voorlopig na 2 weken, betrouwbaar na 4 |
+| Vorm van je dag | Kalibratie op camerametingen: verschuiving van je klok, diepte van je middagdip, schaal | ~1 week met camera (`energieplanner kalibreer`) |
+| Vandaag | Ben je het afgelopen half uur slaperiger dan voorspeld, dan schuift de voorspelling mee | direct |
+| Dagen zonder horloge | Tellen als *onbekend*, niet als 0. Nachten zonder gegevens worden aangevuld met je gewoonte | |
+| Horloge maar half om | Aan je hartslagmetingen ziet hij hoeveel uur het horloge om was. Onder 12 uur tellen daglicht, stappen en sport van die dag niet mee | |
+
+Meer uitleg en de wetenschap erachter:
+* [docs/energieplanner.md](docs/energieplanner.md): het model, chronotype, slaapschuld, licht, jetlag en de bronnen
+* [docs/vermoeidheidsmonitor.md](docs/vermoeidheidsmonitor.md): hoe de camera slaperigheid meet
+
+## Privacy
+
+Geen camerabeeld wordt opgeslagen of verstuurd. Bewaard worden alleen getallen (score per
+10 seconden, je referentie, je instellingen), lokaal in
+`~/Library/Application Support/Vermoeidheidsmonitor` en `~/Library/Application Support/Energieplanner`.
+Het groene cameralampje brandt zolang de dienst meet; pauzeer via het bolletje als je dat wilt.
 
 ## Voor ontwikkelaars
 
 ```bash
-pip install -e ".[test]"
-pytest
+python3 -m venv .venv && .venv/bin/pip install -e ".[test]"
+.venv/bin/pytest
 ```
-
-De tests gebruiken nepgezichten (uitgerust, licht vermoeid, moe, al moe bij
-de start) en het echte model op een testfoto. Die foto wordt bij de eerste
-testrun gedownload; zonder internet wordt die test overgeslagen.
-
-| Bestand | Inhoud |
-|---|---|
-| `app.py` | Opstarten, hoofdlus, opties |
-| `gezicht.py` | MediaPipe Face Landmarker |
-| `kenmerken.py` | Eye Aspect Ratio, mondopening, hoofdstand, oogsluiting |
-| `referentie.py` | Persoonlijke referentie (kalibratie) |
-| `detectoren.py` | Knipperen, PERCLOS, geeuwen, knikken |
-| `score.py` | Score en niveaus |
-| `monitor.py` | Combineert alles per camerabeeld |
-| `instellingen.py` | Alle drempels op één plek |
-| `profiel.py`, `logboek.py`, `rapport.py` | Opslag en dagrapport |
-| `meldingen.py` | Systeemmeldingen voor Mac, Windows en Linux |
-| `weergave.py` | Het venster |
-
-Het meegeleverde model `face_landmarker.task` is van Google MediaPipe en valt
-onder de Apache License 2.0.

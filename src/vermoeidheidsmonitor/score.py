@@ -8,9 +8,15 @@ from typing import Optional
 
 from .kenmerken import beperk
 
-FRIS = "fris"
-LICHT = "licht vermoeid"
-MOE = "moe"
+# Niveaus volgens de Karolinska Sleepiness Scale (KSS, 1-9), de meest gebruikte
+# gevalideerde schaal voor slaperigheid. De camera meet slaperigheid (de neiging
+# om in slaap te vallen), niet algemene vermoeidheid.
+#   alert          ~ KSS 1-5
+#   slaperig       ~ KSS 6-7  (KSS 7: "slaperig, maar zonder moeite wakker blijven")
+#   zeer slaperig  ~ KSS 7-9  (vanaf KSS 7 nemen prestaties en reactietijd aantoonbaar af)
+ALERT = "alert"
+SLAPERIG = "slaperig"
+ZEER_SLAPERIG = "zeer slaperig"
 
 
 @dataclass(frozen=True)
@@ -55,6 +61,19 @@ def bijdragen(s: Signalen) -> dict[str, float]:
     return uit
 
 
+# Score (0-100) -> geschatte KSS. Stukgewijs lineair; de grenzen van de
+# niveaus (35 en 60) vallen op KSS 5,5 en 7.
+_KSS_PUNTEN = ((0.0, 3.0), (35.0, 5.5), (60.0, 7.0), (100.0, 9.0))
+
+
+def kss_uit_score(score: float) -> float:
+    s = max(0.0, min(100.0, score))
+    for (x0, y0), (x1, y1) in zip(_KSS_PUNTEN, _KSS_PUNTEN[1:]):
+        if s <= x1:
+            return y0 + (y1 - y0) * (s - x0) / (x1 - x0)
+    return 9.0
+
+
 def ruwe_score(s: Signalen, gevoeligheid: float = 1.0) -> float:
     return 100.0 * beperk(sum(bijdragen(s).values()) * gevoeligheid)
 
@@ -90,15 +109,15 @@ class ScoreVolger:
     def _bepaal_niveau(self, score: float) -> str:
         h = self.hysterese
         huidig = self.niveau
-        if huidig == MOE:
+        if huidig == ZEER_SLAPERIG:
             if score >= self.grens_moe - h:
-                return MOE
-            return LICHT if score >= self.grens_licht - h else FRIS
-        if huidig == LICHT:
+                return ZEER_SLAPERIG
+            return SLAPERIG if score >= self.grens_licht - h else ALERT
+        if huidig == SLAPERIG:
             if score >= self.grens_moe:
-                return MOE
-            return LICHT if score >= self.grens_licht - h else FRIS
-        # FRIS of nog geen niveau
+                return ZEER_SLAPERIG
+            return SLAPERIG if score >= self.grens_licht - h else ALERT
+        # ALERT of nog geen niveau
         if score >= self.grens_moe:
-            return MOE
-        return LICHT if score >= self.grens_licht else FRIS
+            return ZEER_SLAPERIG
+        return SLAPERIG if score >= self.grens_licht else ALERT

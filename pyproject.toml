@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "vermoeidheidsmonitor"
+name = "energie"
 version = "1.0.0"
-description = "Ziet via je webcam of je moe wordt (lokaal, met MediaPipe)."
+description = "Vermoeidheidsmonitor (webcam) en energieplanner (slaap, licht, jetlag)."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -13,13 +13,20 @@ dependencies = [
     "opencv-python>=4.8",
     "numpy>=1.24",
     "plyer>=2.1; sys_platform == 'win32'",
+    "tzdata; sys_platform == 'win32'",
+    "icalendar>=5",
+    "recurring-ical-events>=2",
+    "rumps>=0.4; sys_platform == 'darwin'",
+    "pyobjc-framework-EventKit>=10; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=7"]
+test = ["pytest>=7", "astral>=3"]
 
 [project.scripts]
 vermoeidheidsmonitor = "vermoeidheidsmonitor.app:main"
+energieplanner = "energieplanner.cli:main"
+energie = "vermoeidheidsmonitor.achtergrond:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

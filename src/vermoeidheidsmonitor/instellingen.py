@@ -18,14 +18,17 @@ class Instellingen:
     referentie_venster_s: float = 120.0  # rollend venster voor de sessie-referentie
     referentie_opwarm_s: float = 30.0  # minimale meetduur zonder opgeslagen profiel
     referentie_percentiel: float = 90.0  # "meest open" momenten tellen als open
+    # Na zoveel seconden meten telt het opgeslagen profiel niet meer mee, zodat
+    # bril/lenzen/vieze glazen binnen een paar minuten vanzelf goed zitten.
+    profiel_uitdoof_s: float = 180.0
 
     # --- Oogsluiting ---
     # Bij een gesloten oog is de EAR ongeveer 35% van de open waarde.
     gesloten_ear_verhouding: float = 0.35
     # Gewicht van MediaPipe's eigen knippermaat t.o.v. de EAR-meetkunde.
-    # Met bril is de knippermaat betrouwbaarder (glazen verstoren de randpunten).
-    gewicht_knippermaat: float = 0.6
-    gewicht_knippermaat_bril: float = 0.8
+    # De knippermaat is robuuster bij een bril (glazen en montuur verstoren de
+    # randpunten van de ogen), de EAR is preciezer zonder bril. 0,7 werkt voor beide.
+    gewicht_knippermaat: float = 0.7
     max_hoofddraaiing_graden: float = 35.0  # daarboven is de oogmeting onbetrouwbaar
 
     # --- Knipperen ---
@@ -68,8 +71,7 @@ class Instellingen:
     logboek_interval_s: float = 10.0
     profiel_opslaan_interval_s: float = 10 * 60
     min_sessie_voor_profiel_s: float = 3 * 60
-    bril: bool = False
 
     @property
     def knippermaat_gewicht(self) -> float:
-        return self.gewicht_knippermaat_bril if self.bril else self.gewicht_knippermaat
+        return self.gewicht_knippermaat

@@ -1,0 +1,384 @@
+"""Opdrachtregel: `energieplanner [vandaag|nu|planning|advies|dagen|chronotype|reis|scenario|kalibreer|instellen]`."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Optional
+from zoneinfo import ZoneInfo, available_timezones
+
+from . import config as cfg
+from .advies import scenario_eerder_op, scenario_later_naar_bed
+from .chronotype import tijd_tekst
+from .dag import Dagvoorspelling, analyse_nu
+from .dagen import beste_slaapduur, dagoverzicht, herstel_advies, slaapschuld, verbanden
+from .dienst import Context, adviezen, bouw_context, dagvoorspelling
+from .kalibratie import kalibreer, lees_monitor, live_correctie
+from .model import KSS_OMSCHRIJVING
+from .reis import maak_reisplan
+from .zon import zon
+
+DAGNAMEN = ["ma", "di", "wo", "do", "vr", "za", "zo"]
+
+
+def _monitor_map(inst: cfg.Instellingen) -> Path:
+    if inst.monitor_logboek:
+        return Path(inst.monitor_logboek).expanduser()
+    from vermoeidheidsmonitor.paden import data_map, logboek_map
+
+    return logboek_map(data_map())
+
+
+def _uu(t: Optional[datetime]) -> str:
+    return "--:--" if t is None else f"{t:%H:%M}"
+
+
+def _duur(td: timedelta) -> str:
+    m = max(0, int(td.total_seconds() // 60))
+    return f"{m // 60} u {m % 60:02d} min" if m >= 60 else f"{m} min"
+
+
+def _waarschuwingen(ctx: Context) -> None:
+    if not ctx.episodes:
+        print("Let op: nog geen slaapgegevens gevonden; ik reken met je ingestelde of standaardtijden.")
+        print("        Zie 'energieplanner instellen --slaapbron ...'.\n")
+    if ctx.agenda_fout:
+        print(f"Let op: {ctx.agenda_fout}\n")
+
+
+def grafiek(v: Dagvoorspelling, nu: Optional[datetime] = None, breedte: int = 64) -> str:
+    """Alertheid in tekst: hoe hoger de balk, hoe alerter (10 - KSS)."""
+    van, tot = v.wakker, v.bedtijd + timedelta(hours=1)
+    stap = (tot - van) / breedte
+    kss = [v.curve.kss_op(van + i * stap) for i in range(breedte)]
+    labels = {9: "zeer alert ", 7: "alert      ", 5: "neutraal   ", 3: "slaperig   ", 1: "z.slaperig "}
+    regels = []
+    for niveau in range(9, 0, -1):
+        rij = "".join("█" if 10 - k >= niveau - 0.5 else " " for k in kss)
+        regels.append(f"{labels.get(niveau, ' ' * 11)}│{rij}")
+    regels.append("           └" + "".join("┼" if i % 8 == 0 else "─" for i in range(breedte)))
+    regels.append("            " + "".join(f"{(van + i * stap):%H:%M}".ljust(8) for i in range(0, breedte, 8)))
+    if nu and van <= nu <= tot:
+        regels.append("            " + " " * int((nu - van) / stap) + "▲ nu")
+    return "\n".join(regels)
+
+
+def _nu(args, tz) -> datetime:
+    if getattr(args, "tijd", None):
+        d = args.datum or date.today()
+        return datetime.combine(d, datetime.strptime(args.tijd, "%H:%M").time(), tz)
+    return datetime.now(tz)
+
+
+# ---------------------------------------------------------------------------
+def opdracht_vandaag(ctx: Context, args, alleen_nu: bool = False) -> int:
+    inst = ctx.inst
+    nu = _nu(args, inst.tz)
+    dag = args.datum or nu.date()
+    v = dagvoorspelling(ctx, dag)
+    metingen = lees_monitor(_monitor_map(inst), inst.tz, vanaf=dag)
+    corr = live_correctie(metingen, v.curve.kss_op, nu) if dag == nu.date() else None
+    n = analyse_nu(v, nu, corr or 0.0)
+    _waarschuwingen(ctx)
+
+    if v.wakker <= nu <= v.bedtijd + timedelta(hours=2):
+        k = int(round(n.kss))
+        print(f"Nu ({nu:%H:%M}): {n.niveau}, KSS ~{n.kss:.1f} ({KSS_OMSCHRIJVING[k]})")
+        if n.fase:
+            print(f"Fase: {n.fase.naam} (nog {_duur(n.fase_resterend)}, tot {n.fase.tot:%H:%M})")
+            print(f"      {n.fase.uitleg}")
+        if n.alert_tot:
+            verw, vroeg, laat = n.alert_tot
+            print(f"Alert (KSS < 5) tot ongeveer {verw:%H:%M}  (bandbreedte {vroeg:%H:%M}-{laat:%H:%M})")
+        if n.slaperig_vanaf:
+            verw, vroeg, laat = n.slaperig_vanaf
+            print(f"Slaperig (KSS >= 7) vanaf ongeveer {verw:%H:%M}  (bandbreedte {vroeg:%H:%M}-{laat:%H:%M})")
+        if corr:
+            richting = "slaperiger" if corr > 0 else "alerter"
+            print(f"Camera: het afgelopen half uur ben je {richting} dan voorspeld ({corr:+.1f} KSS); "
+                  "de voorspelling is daarop aangepast.")
+        print("Tussendoor kan er elke ~70-120 minuten een korter dipje zitten (ultradiaan ritme; zwak bewijs).")
+    if alleen_nu:
+        return 0
+
+    schuld, nachten = slaapschuld(ctx.episodes, ctx.slaapbehoefte_u, dag)
+    print(f"\nEnergiecurve {DAGNAMEN[dag.weekday()]} {dag:%d-%m-%Y}")
+    print(grafiek(v, nu if dag == nu.date() else None))
+    print()
+    print(f"Wakker {v.wakker:%H:%M}" + (" (geschat)" if v.wektijd_geschat else "") + f"   bedtijd ~{v.bedtijd:%H:%M}")
+    print(f"Ochtendpiek ~{_uu(v.piek)}   middagdip ~{_uu(v.dip)}   tweede piek ~{_uu(v.tweede_piek)}")
+    print(f"Wake maintenance zone {v.wmz[0]:%H:%M}-{v.wmz[1]:%H:%M}")
+    print(f"Onzekerheid klokstand: ±{v.klok.onzekerheid_u * 60:.0f} min "
+          f"({v.klok.nachten} nachten gemeten, onregelmatigheid ±{v.klok.onregelmatigheid_u * 60:.0f} min)")
+    print(herstel_advies(schuld) + (f" ({nachten} nachten gemeten)" if nachten else ""))
+    kal = inst.kalibratie_obj
+    if kal:
+        print(f"Persoonlijk gekalibreerd op {kal.dagen} dagen / {kal.uren:.0f} uur camerameting.")
+    print("\nFasen:")
+    for f in v.fasen:
+        print(f"  {f.van:%H:%M}-{f.tot:%H:%M}  {f.naam}")
+    return 0
+
+
+def opdracht_planning(ctx: Context, args) -> int:
+    _waarschuwingen(ctx)
+    ct = ctx.chronotype
+    print(f"Slaapbehoefte {ctx.slaapbehoefte_u:.1f} uur ({ctx.slaapbehoefte_bron}); "
+          f"chronotype {'MSFsc ' + tijd_tekst(ct.msfsc) + ', ' + ct.categorie_5 if ct else 'nog onbekend'}")
+    if not ctx.inst.agenda:
+        print("Geen agenda gekoppeld: zie 'energieplanner instellen --agenda mac' of een iCal-link.\n")
+    print("Datum        Opstaan  Lichten uit  Waarom")
+    for p in ctx.wekplan[: args.dagen]:
+        print(f"{DAGNAMEN[p.datum.weekday()]} {p.datum:%d-%m}     {tijd_tekst(p.wektijd)}    "
+              f"{tijd_tekst(p.bedtijd)}        {p.reden}")
+    return 0
+
+
+def opdracht_advies(ctx: Context, args) -> int:
+    inst = ctx.inst
+    d = args.datum or date.today()
+    z = zon(d, inst.breedte, inst.lengte, inst.tz)
+    _waarschuwingen(ctx)
+    print(f"Advies voor {d:%d-%m-%Y} in {inst.plaats}")
+    print(f"Zon op {_uu(z.opkomst)}, onder {_uu(z.ondergang)} (daglicht {z.daglengte_u or 0:.1f} uur)")
+    print(f"Slaapbehoefte: {ctx.slaapbehoefte_u:.1f} uur ({ctx.slaapbehoefte_bron})")
+    gisteren = ctx.totalen.get("daglicht", {}).get(d - timedelta(days=1))
+    if gisteren is not None:
+        oordeel = "goed" if gisteren >= 60 else "aan de lage kant" if gisteren >= 20 else "weinig"
+        print(f"Daglicht gisteren (Apple Watch): {gisteren:.0f} min ({oordeel}; streef naar 1 uur of meer)")
+    print()
+    for a in adviezen(ctx, d):
+        print(f"{_uu(a.tijd)}  {a.onderwerp}  [{a.bewijs}]")
+        print(f"       {a.tekst}\n")
+    return 0
+
+
+def opdracht_dagen(ctx: Context, args) -> int:
+    inst = ctx.inst
+    vandaag = date.today()
+    metingen = lees_monitor(_monitor_map(inst), inst.tz, vanaf=vandaag - timedelta(days=args.dagen))
+    rijen = dagoverzicht(ctx.episodes, ctx.totalen, metingen, ctx.slaapbehoefte_u, vandaag, args.dagen)
+    print("Dag       Slaap  Bed    Schuld  Daglicht  Sport*  Horloge  KSS overdag (camera)")
+
+    def f(x, fmt, leeg="  -  "):
+        return leeg if x is None else format(x, fmt)
+
+    for r in rijen:
+        print(f"{DAGNAMEN[r.datum.weekday()]} {r.datum:%d-%m}  {f(r.slaap_u, '4.1f', '  - ')}u  "
+              f"{_uu(r.inslapen)}  {f(r.schuld_u, '4.1f', '  - ')}u  {f(r.daglicht_min, '5.0f')}min "
+              f"{f(r.sport_min, '4.0f', '  - ')}min  {f(r.draaguren, '3.0f', ' - ')}u     "
+              f"{f(r.kss_gemeten, '4.1f', '  - ')}")
+    print("* sport van de dag ervoor. '-' = onbekend (horloge niet of maar kort om); telt niet mee.\n")
+    vb = verbanden(rijen)
+    if not vb:
+        print("Nog te weinig dagen met cameragegevens om verbanden te zien (minimaal 10).")
+    else:
+        print("Samenhang met hoe slaperig je overdag was (geen bewijs van oorzaak):")
+        for v in vb:
+            print("  " + v.zin)
+    b = beste_slaapduur(rijen)
+    if b:
+        print(f"\nJe was het alertst na nachten van ~{b[0]:.1f} uur slaap (n={b[1]}). "
+              "Dat is een aanwijzing voor je slaapbehoefte; stel hem in met --slaapbehoefte.")
+    return 0
+
+
+def opdracht_chronotype(ctx: Context, args) -> int:
+    ct = ctx.chronotype
+    klok = ctx.klok
+    if ct is None:
+        print("Nog niet genoeg gegevens: er zijn minstens 2 vrije dagen (zonder wekker) nodig, liefst 4 weken.")
+        if not ctx.inst.agenda:
+            print("Vrije dagen staan nu op: " + ", ".join(DAGNAMEN[d] for d in ctx.inst.vrije_dagen)
+                  + " (koppel je agenda, dan herken ik vrije dagen en vakanties zelf).")
+        return 0
+    print(f"Chronotype (MCTQ): MSFsc = {tijd_tekst(ct.msfsc)}")
+    print(f"  {ct.categorie_3}  /  {ct.categorie_5}")
+    print(f"  Betrouwbaarheid: {ct.betrouwbaarheid} ({ct.vrije_nachten} vrije en {ct.werknachten} werknachten)")
+    print(f"  Midslaap vrije dagen {tijd_tekst(ct.msf)}, werkdagen "
+          f"{tijd_tekst(ct.msw) if ct.msw is not None else '-'}")
+    regel = f"  Slaapduur vrije dagen {ct.sd_vrij:.1f} u"
+    if ct.sd_werk is not None:
+        regel += f", werkdagen {ct.sd_werk:.1f} u"
+    print(regel)
+    if ct.sociale_jetlag is not None:
+        oordeel = "klein" if ct.sociale_jetlag < 1 else "merkbaar" if ct.sociale_jetlag < 2 else "groot"
+        print(f"  Sociale jetlag: {ct.sociale_jetlag * 60:.0f} min ({oordeel})")
+    print(f"\nKlok nu: midslaap ~{tijd_tekst(klok.midslaap)}, gewoonte {tijd_tekst(klok.inslapen)}-"
+          f"{tijd_tekst(klok.wakker)}")
+    return 0
+
+
+def _zoek_tijdzone(naam: str) -> ZoneInfo:
+    if naam in available_timezones():
+        return ZoneInfo(naam)
+    sleutel = naam.lower().replace(" ", "_")
+    treffers = sorted(z for z in available_timezones() if z.lower().endswith("/" + sleutel))
+    if not treffers:
+        treffers = sorted(z for z in available_timezones() if sleutel in z.lower())
+    if not treffers:
+        raise SystemExit(f"Onbekende plaats of tijdzone: {naam}. Gebruik bijv. 'New_York' of 'Asia/Tokyo'.")
+    return ZoneInfo(treffers[0])
+
+
+def opdracht_reis(ctx: Context, args) -> int:
+    bestemming = _zoek_tijdzone(args.naar)
+    plan = maak_reisplan(
+        ctx.klok, ctx.inst.tz, bestemming, args.vertrek, args.terug, args.voorbereiden, bestemming_naam=args.naar
+    )
+    print(f"Reis naar {args.naar} ({bestemming.key}): {plan.strategie}")
+    print(plan.uitleg + "\n")
+    for d in plan.dagen:
+        print(f"{DAGNAMEN[d.datum.weekday()]} {d.datum:%d-%m} ({d.plaats}, lokale tijd)")
+        print(f"   slapen  {d.bedtijd:%H:%M} - {d.wektijd:%H:%M}")
+        if d.zoek_licht:
+            print(f"   licht ZOEKEN    {d.zoek_licht[0]:%H:%M}-{d.zoek_licht[1]:%H:%M}")
+        if d.vermijd_licht:
+            print(f"   licht VERMIJDEN {d.vermijd_licht[0]:%H:%M}-{d.vermijd_licht[1]:%H:%M}")
+        for o in d.opmerkingen:
+            print(f"   - {o}")
+    if plan.dagen:
+        print("\nAlgemeen: eet op lokale tijden zodra je er bent, drink genoeg in het vliegtuig, weinig alcohol. "
+              "Melatonine kan helpen; overleg dosis en moment met je huisarts.")
+    return 0
+
+
+def opdracht_scenario(ctx: Context, args) -> int:
+    regels = (
+        scenario_later_naar_bed(ctx.klok, args.uren)
+        if args.soort == "later"
+        else scenario_eerder_op(ctx.klok, args.uren, args.dagen)
+    )
+    for r in regels:
+        print(f"- {r}")
+    return 0
+
+
+def opdracht_kalibreer(ctx: Context, args) -> int:
+    inst = ctx.inst
+    metingen = lees_monitor(_monitor_map(inst), inst.tz)
+    res = kalibreer(ctx.episodes, metingen, inst.tz, ctx.params)
+    print(res.melding)
+    if res.kalibratie:
+        inst.kalibratie = res.kalibratie.__dict__.copy()
+        cfg.opslaan(inst, ctx.map)
+        print("Opgeslagen.")
+    return 0
+
+
+def opdracht_instellen(inst: cfg.Instellingen, map_: Path, args) -> int:
+    if args.slaapbron:
+        inst.slaapbron = str(Path(args.slaapbron).expanduser())
+    if args.agenda:
+        inst.agenda = None if args.agenda == "geen" else args.agenda
+    if args.kalenders:
+        inst.agenda_kalenders = [k.strip() for k in args.kalenders.split(",") if k.strip()]
+    if args.voorbereiding is not None:
+        inst.voorbereiding_min = args.voorbereiding
+    if args.wektijd:
+        if args.wektijd == "geen":
+            inst.wektijd = None
+        else:
+            cfg.uur_uit_tekst(args.wektijd)
+            inst.wektijd = args.wektijd
+    if args.slaapbehoefte:
+        inst.slaapbehoefte_u = args.slaapbehoefte
+    if args.vrije_dagen:
+        inst.vrije_dagen = [DAGNAMEN.index(d.strip()[:2].lower()) for d in args.vrije_dagen.split(",")]
+    if args.plaats:
+        inst.plaats = args.plaats
+    if args.breedte is not None:
+        inst.breedte = args.breedte
+    if args.lengte is not None:
+        inst.lengte = args.lengte
+    if args.tijdzone:
+        ZoneInfo(args.tijdzone)
+        inst.tijdzone = args.tijdzone
+    if args.middagdip:
+        inst.middagdip = args.middagdip == "aan"
+    if args.herinneringen:
+        inst.herinneringen = args.herinneringen == "aan"
+    pad = cfg.opslaan(inst, map_)
+    print(f"Opgeslagen in {pad}")
+    for k, v in inst.__dict__.items():
+        if k != "kalibratie":
+            print(f"  {k}: {v}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+def maak_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="energieplanner", description="Voorspelt je energie over de dag.")
+    p.add_argument("--data-map", type=Path, help="eigen map voor instellingen")
+    sub = p.add_subparsers(dest="opdracht")
+
+    def datum(s: str) -> date:
+        return date.fromisoformat(s)
+
+    for naam, hulp in (("vandaag", "curve en fasen van vandaag"), ("nu", "waar sta je nu")):
+        s = sub.add_parser(naam, help=hulp)
+        s.add_argument("--datum", type=datum)
+        s.add_argument("--tijd", help="doe alsof het nu deze tijd is (UU:MM)")
+    s = sub.add_parser("planning", help="wektijden voor de komende weken (met je agenda)")
+    s.add_argument("--dagen", type=int, default=14)
+    s = sub.add_parser("advies", help="slaap- en lichtadvies")
+    s.add_argument("--datum", type=datum)
+    s = sub.add_parser("dagen", help="dagen vergelijken en verbanden zoeken")
+    s.add_argument("--dagen", type=int, default=28)
+    s = sub.add_parser("scenario", help="later naar bed of eerder op")
+    s.add_argument("soort", choices=["later", "eerder"])
+    s.add_argument("uren", type=float)
+    s.add_argument("--dagen", type=int, default=1)
+    sub.add_parser("chronotype", help="ben je een ochtend- of avondmens?")
+    s = sub.add_parser("reis", help="plan tegen jetlag")
+    s.add_argument("--naar", required=True, help="plaats of tijdzone, bijv. New_York of Asia/Tokyo")
+    s.add_argument("--vertrek", type=datum, required=True)
+    s.add_argument("--terug", type=datum)
+    s.add_argument("--voorbereiden", type=int, default=2, help="dagen vooraf al schuiven (standaard 2)")
+    sub.add_parser("kalibreer", help="model persoonlijk maken met camerametingen")
+    s = sub.add_parser("instellen", help="instellingen wijzigen")
+    s.add_argument("--slaapbron", help="bestand of map met slaapexport")
+    s.add_argument("--agenda", help="'mac', een iCal-link of .ics-bestand, of 'geen'")
+    s.add_argument("--kalenders", help="alleen deze agenda's (komma's), bijv. Werk,Studie")
+    s.add_argument("--voorbereiding", type=int, help="minuten tussen opstaan en eerste afspraak")
+    s.add_argument("--wektijd", help="vast wekmoment, bijv. 07:00 (of 'geen')")
+    s.add_argument("--slaapbehoefte", type=float, help="uren slaap die je nodig hebt")
+    s.add_argument("--vrije-dagen", help="bijv. za,zo (alleen zonder agenda)")
+    s.add_argument("--plaats")
+    s.add_argument("--breedte", type=float)
+    s.add_argument("--lengte", type=float)
+    s.add_argument("--tijdzone")
+    s.add_argument("--middagdip", choices=["aan", "uit"])
+    s.add_argument("--herinneringen", choices=["aan", "uit"])
+    return p
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = maak_parser().parse_args(argv)
+    map_ = args.data_map or cfg.data_map()
+    inst = cfg.laad(map_)
+    opdracht = args.opdracht or "vandaag"
+    if opdracht == "instellen":
+        return opdracht_instellen(inst, map_, args)
+    if not hasattr(args, "datum"):
+        args.datum = None
+    if not hasattr(args, "tijd"):
+        args.tijd = None
+    ctx = bouw_context(inst, map_, args.datum or datetime.now(inst.tz).date())
+    if opdracht in ("vandaag", "nu"):
+        return opdracht_vandaag(ctx, args, alleen_nu=opdracht == "nu")
+    return {
+        "planning": opdracht_planning,
+        "advies": opdracht_advies,
+        "dagen": opdracht_dagen,
+        "scenario": opdracht_scenario,
+        "chronotype": opdracht_chronotype,
+        "reis": opdracht_reis,
+        "kalibreer": opdracht_kalibreer,
+    }[opdracht](ctx, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

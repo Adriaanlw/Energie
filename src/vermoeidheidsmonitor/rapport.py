@@ -58,7 +58,7 @@ def maak_rapport(map_: Path, datum: str) -> str:
     for blok in sorted(per_blok):
         gem = sum(per_blok[blok]) / len(per_blok[blok])
         n = round(gem / 100 * BALK_BREEDTE)
-        niveau = "moe" if gem >= 60 else "licht vermoeid" if gem >= 35 else "fris"
+        niveau = "zeer slaperig" if gem >= 60 else "slaperig" if gem >= 35 else "alert"
         balk = "#" * n + "." * (BALK_BREEDTE - n)
         extra = f"  ({geeuwen_max[blok]}x gegeeuwd)" if geeuwen_max.get(blok) else ""
         regels.append(f"{blok}   {gem:5.1f}  {balk}  {niveau}{extra}")
@@ -69,6 +69,6 @@ def maak_rapport(map_: Path, datum: str) -> str:
         "",
         f"Gemeten tijd met score: ongeveer {_duur_tekst(gemeten_regels * 10)}.",
         f"Gemiddelde score: {sum(alle) / len(alle):.1f}",
-        f"Moeiste half uur: {hoogste_blok}",
+        f"Slaperigste half uur: {hoogste_blok}",
     ]
     return "\n".join(regels)

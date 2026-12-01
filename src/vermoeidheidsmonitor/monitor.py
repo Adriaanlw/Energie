@@ -14,7 +14,7 @@ from .detectoren import GeeuwDetector, KnikDetector, KnipperDetector, Perclos
 from .instellingen import Instellingen
 from .kenmerken import Gezichtsmeting, oogsluiting
 from .referentie import OogReferentie
-from .score import FRIS, ScoreVolger, Signalen, bijdragen, ruwe_score
+from .score import ALERT, ScoreVolger, Signalen, bijdragen, ruwe_score
 
 # Statussen
 METEN = "meten"
@@ -47,6 +47,7 @@ class Monitor:
             venster_s=i.referentie_venster_s,
             opwarm_s=i.referentie_opwarm_s,
             percentiel=i.referentie_percentiel,
+            profiel_uitdoof_s=i.profiel_uitdoof_s,
             profiel_ear=self.basis_profiel.ear_open,
             profiel_knipper=self.basis_profiel.knipper_open,
         )
@@ -190,5 +191,5 @@ class Monitor:
             self._frequentie_t = t
         elif t - self._frequentie_t >= 60.0:
             self._frequentie_t = t
-            if self.score.niveau == FRIS and gemeten >= 0.8 * self.inst.perclos_venster_s:
+            if self.score.niveau == ALERT and gemeten >= 0.8 * self.inst.perclos_venster_s:
                 self._frisse_frequenties.append(kpm)

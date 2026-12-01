@@ -22,9 +22,8 @@ def data_map() -> Path:
     return (Path(basis) if basis else Path.home() / ".local" / "share") / APP_NAAM.lower()
 
 
-def profiel_pad(map_: Path, bril: bool = False) -> Path:
-    """Met en zonder bril zien je ogen er voor de camera anders uit: aparte profielen."""
-    return map_ / ("profiel_bril.json" if bril else "profiel.json")
+def profiel_pad(map_: Path) -> Path:
+    return map_ / "profiel.json"
 
 
 def logboek_map(map_: Path) -> Path:

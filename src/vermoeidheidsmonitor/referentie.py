@@ -55,14 +55,23 @@ class RollendVenster:
         return self.percentiel(50.0)
 
 
-def _combineer(sessie: Optional[float], profiel: Optional[float], hoger_is_opener: bool) -> Optional[float]:
-    """Sessiewaarde, maar een "vermoeidere" sessiewaarde telt maar half mee."""
+def _combineer(
+    sessie: Optional[float], profiel: Optional[float], hoger_is_opener: bool, gewicht: float = 1.0
+) -> Optional[float]:
+    """Sessiewaarde, maar een "vermoeidere" sessiewaarde telt in het begin maar half mee.
+
+    `gewicht` (1 -> 0) laat het profiel uitdoven: na een paar minuten meten
+    vertrouwen we volledig op wat de camera nu ziet. Zo past het zich vanzelf
+    aan als je een bril, lenzen of een vieze bril draagt.
+    """
     if sessie is None:
         return profiel
     if profiel is None:
         return sessie
     sessie_is_opener = sessie >= profiel if hoger_is_opener else sessie <= profiel
-    return sessie if sessie_is_opener else (sessie + profiel) / 2.0
+    if sessie_is_opener:
+        return sessie
+    return sessie + (profiel - sessie) * 0.5 * max(0.0, min(1.0, gewicht))
 
 
 class OogReferentie:
@@ -75,7 +84,10 @@ class OogReferentie:
         percentiel: float = 90.0,
         profiel_ear: Optional[float] = None,
         profiel_knipper: Optional[float] = None,
+        profiel_uitdoof_s: float = 180.0,
     ):
+        self.profiel_uitdoof_s = profiel_uitdoof_s
+        self._start_t: Optional[float] = None
         self.opwarm_s = opwarm_s
         self.percentiel = percentiel
         self.profiel_ear = profiel_ear
@@ -90,6 +102,8 @@ class OogReferentie:
         self.na_herkalibratie = False
 
     def voeg_toe(self, t: float, ear: float, knippermaat: Optional[float]) -> None:
+        if self._start_t is None:
+            self._start_t = t
         self._ear.voeg_toe(t, ear)
         if knippermaat is not None:
             self._knipper.voeg_toe(t, knippermaat)
@@ -103,6 +117,7 @@ class OogReferentie:
         self.sessie_ear_waarden.clear()
         self.sessie_knipper_waarden.clear()
         self._cache_t = -1e9
+        self._start_t = None
         self.na_herkalibratie = True
 
     VOORLOPIG_S = 5.0
@@ -138,8 +153,10 @@ class OogReferentie:
                     self.sessie_ear_waarden.append(sessie_ear)
                 if sessie_knipper is not None:
                     self.sessie_knipper_waarden.append(sessie_knipper)
-        ear = _combineer(sessie_ear, self.profiel_ear, hoger_is_opener=True)
-        knipper = _combineer(sessie_knipper, self.profiel_knipper, hoger_is_opener=False)
+        verstreken = 0.0 if self._start_t is None else t - self._start_t
+        gewicht = 1.0 - verstreken / self.profiel_uitdoof_s if self.profiel_uitdoof_s > 0 else 0.0
+        ear = _combineer(sessie_ear, self.profiel_ear, hoger_is_opener=True, gewicht=gewicht)
+        knipper = _combineer(sessie_knipper, self.profiel_knipper, hoger_is_opener=False, gewicht=gewicht)
         self._cache = (ear, knipper)
         self._cache_t = t
         return self._cache

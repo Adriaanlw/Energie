@@ -9,7 +9,7 @@ from vermoeidheidsmonitor.meldingen import Melder
 from vermoeidheidsmonitor.monitor import METEN, Toestand
 from vermoeidheidsmonitor.rapport import maak_rapport
 from vermoeidheidsmonitor.referentie import OogReferentie
-from vermoeidheidsmonitor.score import FRIS, LICHT, MOE, ScoreVolger, Signalen, ruwe_score
+from vermoeidheidsmonitor.score import ALERT, SLAPERIG, ZEER_SLAPERIG, ScoreVolger, Signalen, ruwe_score
 
 
 # --- Score -----------------------------------------------------------------
@@ -34,15 +34,15 @@ def test_gevoeligheid():
 
 def test_niveau_hysterese():
     v = ScoreVolger(0.001, 35, 60, 5)
-    assert v._bepaal_niveau(30) == FRIS
-    v.niveau = FRIS
-    assert v._bepaal_niveau(62) == MOE
-    v.niveau = MOE
-    assert v._bepaal_niveau(57) == MOE  # binnen de hysterese
-    assert v._bepaal_niveau(50) == LICHT
-    v.niveau = LICHT
-    assert v._bepaal_niveau(32) == LICHT
-    assert v._bepaal_niveau(29) == FRIS
+    assert v._bepaal_niveau(30) == ALERT
+    v.niveau = ALERT
+    assert v._bepaal_niveau(62) == ZEER_SLAPERIG
+    v.niveau = ZEER_SLAPERIG
+    assert v._bepaal_niveau(57) == ZEER_SLAPERIG  # binnen de hysterese
+    assert v._bepaal_niveau(50) == SLAPERIG
+    v.niveau = SLAPERIG
+    assert v._bepaal_niveau(32) == SLAPERIG
+    assert v._bepaal_niveau(29) == ALERT
 
 
 def test_score_is_vloeiend():
@@ -53,12 +53,21 @@ def test_score_is_vloeiend():
 
 
 # --- Referentie --------------------------------------------------------------
-def test_vermoeide_sessie_trekt_referentie_maar_half_omlaag():
-    r = OogReferentie(opwarm_s=1, profiel_ear=0.30)
+def test_vermoeide_sessie_trekt_referentie_eerst_maar_half_omlaag():
+    r = OogReferentie(opwarm_s=1, profiel_ear=0.30, profiel_uitdoof_s=180)
     for i in range(100):
         r.voeg_toe(i * 0.1, 0.20, None)
-    ear, _ = r.waarden(10)
-    assert ear == pytest.approx(0.25)
+    ear, _ = r.waarden(0.0 + 9.9)
+    assert ear == pytest.approx(0.25, abs=0.005)
+
+
+def test_profiel_dooft_uit_bril_of_lenzen_maakt_niet_uit():
+    """Na een paar minuten telt alleen wat de camera nu ziet (andere bril, lenzen, vieze glazen)."""
+    r = OogReferentie(opwarm_s=1, profiel_ear=0.30, profiel_uitdoof_s=180)
+    for i in range(2000):
+        r.voeg_toe(i * 0.1, 0.20, None)
+    ear, _ = r.waarden(199.9)
+    assert ear == pytest.approx(0.20)
 
 
 def test_frissere_sessie_wordt_direct_gebruikt():
@@ -105,12 +114,12 @@ def test_profiel_bijwerken():
 def test_meldingen_met_pauze():
     verstuurd = []
     m = Melder(1200, 180, geluid=False, verstuur=lambda *a: verstuurd.append(a) or True)
-    m.verwerk(0, MOE, [])
-    m.verwerk(10, MOE, [])
-    m.verwerk(1300, MOE, ["lang_dicht"])
-    m.verwerk(1310, FRIS, ["lang_dicht"])
+    m.verwerk(0, ZEER_SLAPERIG, [])
+    m.verwerk(10, ZEER_SLAPERIG, [])
+    m.verwerk(1300, ZEER_SLAPERIG, ["lang_dicht"])
+    m.verwerk(1310, ALERT, ["lang_dicht"])
     titels = [v[1] for v in m.verstuurd]
-    assert titels == ["Je lijkt moe", "Je ogen vielen dicht", "Je lijkt moe"]
+    assert titels == ["Je lijkt erg slaperig", "Je ogen vielen dicht", "Je lijkt erg slaperig"]
 
 
 # --- Logboek en rapport -----------------------------------------------------
@@ -118,13 +127,13 @@ def test_logboek_en_rapport(tmp_path):
     log = Logboek(tmp_path)
     s = Signalen(0.1, 0.2, 1.1, 1, 0, 0)
     for minuut, score in [(0, 20.0), (10, 30.0), (40, 70.0)]:
-        t = Toestand(t=0, status=METEN, score=score, niveau=FRIS, signalen=s, knipper_per_min=16)
+        t = Toestand(t=0, status=METEN, score=score, niveau=ALERT, signalen=s, knipper_per_min=16)
         log.schrijf(t, datetime(2026, 12, 1, 9, minuut, 0))
     log.sluit()
     tekst = maak_rapport(tmp_path, "2026-12-01")
     assert "09:00    25.0" in tekst
     assert "09:30    70.0" in tekst
-    assert "Moeiste half uur: 09:30" in tekst
+    assert "Slaperigste half uur: 09:30" in tekst
 
 
 def test_rapport_zonder_logboek(tmp_path):
@@ -134,3 +143,13 @@ def test_rapport_zonder_logboek(tmp_path):
 def test_cli_rapport(tmp_path, capsys):
     assert main(["--rapport", "2020-01-01", "--data-map", str(tmp_path)]) == 0
     assert "Geen logboek" in capsys.readouterr().out
+
+
+def test_kss_uit_score():
+    from vermoeidheidsmonitor.score import kss_uit_score
+
+    assert kss_uit_score(0) == 3.0
+    assert kss_uit_score(35) == 5.5
+    assert kss_uit_score(60) == 7.0
+    assert kss_uit_score(100) == 9.0
+    assert kss_uit_score(150) == 9.0

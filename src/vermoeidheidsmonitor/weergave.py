@@ -13,7 +13,7 @@ import numpy as np
 
 from .kenmerken import LINKER_OOG_CONTOUR, RECHTER_OOG_CONTOUR
 from .monitor import GEEN_GEZICHT, HOOFD_GEDRAAID, KALIBREREN, TE_WEINIG_DATA, Toestand
-from .score import FRIS, LICHT, MOE
+from .score import ALERT, SLAPERIG, ZEER_SLAPERIG, kss_uit_score
 
 VENSTER = "Vermoeidheidsmonitor"
 VIDEO_B, VIDEO_H = 640, 360
@@ -29,8 +29,8 @@ GROEN = (90, 200, 90)
 ORANJE = (40, 165, 245)
 ROOD = (60, 60, 230)
 
-NIVEAU_KLEUR = {FRIS: GROEN, LICHT: ORANJE, MOE: ROOD}
-NIVEAU_TEKST = {FRIS: "Fris", LICHT: "Licht vermoeid", MOE: "Moe - neem pauze"}
+NIVEAU_KLEUR = {ALERT: GROEN, SLAPERIG: ORANJE, ZEER_SLAPERIG: ROOD}
+NIVEAU_TEKST = {ALERT: "Alert", SLAPERIG: "Slaperig", ZEER_SLAPERIG: "Zeer slaperig - pauze!"}
 SIGNAAL_NAMEN = {
     "perclos": "ogen (half) dicht",
     "knipperduur": "trage knipperingen",
@@ -111,7 +111,7 @@ def teken(
         y = 125
         _tekst(p, NIVEAU_TEKST.get(toestand.niveau, toestand.niveau), x, y, kleur, 0.8, 2)
         _balk(p, x, y + 12, PANEEL_B - 2 * x, 18, toestand.score / 100, kleur)
-        _tekst(p, f"score {toestand.score:.0f} / 100", x, y + 52, GRIJS, 0.5)
+        _tekst(p, f"score {toestand.score:.0f} / 100   (KSS ~{kss_uit_score(toestand.score):.0f})", x, y + 52, GRIJS, 0.5)
 
     y = 205
     if toestand is not None:

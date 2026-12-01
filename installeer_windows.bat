@@ -1,5 +1,5 @@
 @echo off
-REM Dubbelklik dit bestand om alles te installeren.
+REM Dubbelklik dit bestand om alles te installeren. Daarna start alles vanzelf bij het inloggen.
 cd /d "%~dp0"
 where py >nul 2>nul
 if %errorlevel%==0 (
@@ -20,6 +20,9 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+.venv\Scripts\energie.exe autostart aan
 echo.
-echo Klaar! Start het programma met start_windows.bat
+echo Klaar! De dienst draait nu en start voortaan vanzelf bij het inloggen.
+echo Let op: op Windows kan maar een programma tegelijk de camera gebruiken.
+echo Pauzeer voor een videogesprek met: energie pauze 60   (of open start_windows.bat)
 pause

@@ -60,16 +60,16 @@ def test_tijdstempels_mogen_niet_teruglopen(foto):
 
 def test_weergave_tekent_zonder_fouten(foto):
     from vermoeidheidsmonitor.monitor import METEN, Toestand
-    from vermoeidheidsmonitor.score import MOE, Signalen
+    from vermoeidheidsmonitor.score import ZEER_SLAPERIG, Signalen
     from vermoeidheidsmonitor.weergave import HOOGTE, teken
 
     with GezichtsDetector(model_pad()) as d:
         _, punten = d.verwerk(foto, 0)
     t = Toestand(
-        t=1, status=METEN, sluiting=0.3, score=72, niveau=MOE,
+        t=1, status=METEN, sluiting=0.3, score=72, niveau=ZEER_SLAPERIG,
         signalen=Signalen(0.2, 0.3, 1.2, 2, 1, 0), bijdragen={"perclos": 0.3}, knipper_per_min=22,
     )
     for video in (True, False):
-        img = teken(foto, punten, t, video, False, "Je lijkt moe")
+        img = teken(foto, punten, t, video, False, "Je lijkt erg slaperig")
         assert img.shape[0] == HOOGTE and img.dtype == np.uint8
     assert teken(None, None, None, True, True).shape[0] == HOOGTE

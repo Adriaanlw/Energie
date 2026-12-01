@@ -1,4 +1,1 @@
-mediapipe>=0.10.14
-opencv-python>=4.8
-numpy>=1.24
-plyer>=2.1; sys_platform == 'win32'
+-e .

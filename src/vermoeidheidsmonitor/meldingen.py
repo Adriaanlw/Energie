@@ -8,7 +8,7 @@ import sys
 import threading
 from typing import Callable, Optional
 
-from .score import MOE
+from .score import ZEER_SLAPERIG
 
 
 def _osascript_tekst(s: str) -> str:
@@ -96,10 +96,10 @@ class Melder:
                 "Je ogen vielen dicht",
                 "Je ogen waren langer dan anderhalve seconde dicht. Sta even op, drink water of neem pauze.",
             )
-        if niveau == MOE and self._mag("moe", t, self.moe_pauze_s):
+        if niveau == ZEER_SLAPERIG and self._mag("moe", t, self.moe_pauze_s):
             self._stuur(
                 "moe",
                 t,
-                "Je lijkt moe",
+                "Je lijkt erg slaperig",
                 "Tijd voor een pauze: loop even weg van het scherm, haal frisse lucht of drink water.",
             )

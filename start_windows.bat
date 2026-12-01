@@ -1,5 +1,5 @@
 @echo off
-REM Dubbelklik om te starten. Extra opties mogen erachter, bijv. --bril
+REM Opent het venster met camerabeeld en score (de achtergronddienst pauzeert zolang het open is).
 cd /d "%~dp0"
 if not exist .venv\Scripts\vermoeidheidsmonitor.exe (
   echo Nog niet geinstalleerd. Dubbelklik eerst op installeer_windows.bat

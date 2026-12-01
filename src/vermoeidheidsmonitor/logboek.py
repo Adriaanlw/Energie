@@ -8,11 +8,13 @@ from pathlib import Path
 from typing import Optional
 
 from .monitor import Toestand
+from .score import kss_uit_score
 
 KOLOMMEN = [
     "tijd",
     "status",
     "score",
+    "kss",
     "niveau",
     "perclos",
     "knipper_per_min",
@@ -56,6 +58,7 @@ class Logboek:
                 nu.strftime("%H:%M:%S"),
                 toestand.status,
                 _getal(toestand.score, 1),
+                "" if toestand.score is None else f"{kss_uit_score(toestand.score):.1f}",
                 toestand.niveau or "",
                 _getal(s.perclos if s else None, 4),
                 _getal(toestand.knipper_per_min, 1),
