@@ -13,8 +13,9 @@ slaperigheid maar weinig (mensen wennen eraan en merken het nauwelijks),
 terwijl reactietijd en concentratie wel steeds verder achteruitgaan (Van Dongen
 e.a. 2003). Het alertheidsmodel voorspelt ervaren slaperigheid; de slaapschuld
 laat zien wat je zelf niet goed voelt. Het is geen "bank" die je uur voor uur
-kunt terugbetalen: één keer lang uitslapen herstelt niet alles (Depner e.a.
-2019) en verschuift je klok. Regelmaat en elke nacht genoeg slaap zijn de basis;
+kunt terugbetalen: één keer lang uitslapen herstelt prestaties niet volledig
+(Banks e.a. 2010; Belenky e.a. 2003; Kitamura e.a. 2016) en verschuift je klok.
+Een extra lange nacht telt daarom maar half mee tegen het tekort. Regelmaat en elke nacht genoeg slaap zijn de basis;
 de schuld is een signaal om een paar nachten iets eerder naar bed te gaan.
 
 "Readiness"-scores van wearables (Oura, Whoop, Garmin) zijn eigen mengsels van
@@ -46,7 +47,7 @@ from typing import Optional
 
 import numpy as np
 
-from .slaap import Episode, hoofdslaap_per_dag, volledig_gedragen
+from .slaap import Episode, hoofdslaap_per_dag, is_dutje, midden, volledig_gedragen
 
 HALVERINGSTIJD_NACHTEN = 4.0
 SCHULD_NACHTEN = 14
@@ -65,18 +66,19 @@ def slaapschuld(episodes: list[Episode], behoefte_u: float, dag: date) -> tuple[
         if e is None or e.aangevuld:
             continue
         # Dutjes op de dag ervoor tellen mee.
-        dutjes = sum(
-            x.duur_u for x in episodes if x is not e and x.eind.date() == d - timedelta(days=1) and x.duur_u < 3
-        )
+        dutjes = sum(x.duur_u for x in episodes if is_dutje(x) and midden(x).date() == d - timedelta(days=1))
         g = 0.5 ** (i / HALVERINGSTIJD_NACHTEN)
-        tekort += g * (behoefte_u - e.duur_u - dutjes)
+        verschil = behoefte_u - e.duur_u - dutjes
+        # Een lange nacht compenseert maar gedeeltelijk (Banks 2010; Kitamura 2016).
+        tekort += g * (verschil if verschil > 0 else 0.5 * verschil)
         gewicht_som += g
         n += 1
     if n == 0:
         return None, 0
-    # Omrekenen naar "uren tekort in totaal", als elke nacht even zwaar woog.
+    # Weergave als "tekort over een week": gewogen gemiddeld tekort per nacht x 7.
+    # Zo is het getal vergelijkbaar, ongeacht hoeveel nachten er gemeten zijn.
     gemiddeld_per_nacht = tekort / gewicht_som
-    return gemiddeld_per_nacht * min(n, 7), n
+    return max(0.0, gemiddeld_per_nacht * 7), n
 
 
 def herstel_advies(schuld_u: Optional[float]) -> str:

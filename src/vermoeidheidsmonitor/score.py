@@ -10,10 +10,13 @@ from .kenmerken import beperk
 
 # Niveaus volgens de Karolinska Sleepiness Scale (KSS, 1-9), de meest gebruikte
 # gevalideerde schaal voor slaperigheid. De camera meet slaperigheid (de neiging
-# om in slaap te vallen), niet algemene vermoeidheid.
+# om in slaap te vallen), niet algemene vermoeidheid. Zelfde grenzen als de
+# energieplanner (die "alert" nog splitst in alert en neutraal):
 #   alert          ~ KSS 1-5
-#   slaperig       ~ KSS 6-7  (KSS 7: "slaperig, maar zonder moeite wakker blijven")
+#   slaperig       ~ KSS 6
 #   zeer slaperig  ~ KSS 7-9  (vanaf KSS 7 nemen prestaties en reactietijd aantoonbaar af)
+# Let op: oogsignalen stijgen vooral vanaf KSS 6-7. Onder KSS ~5 ziet de camera
+# weinig verschil; "alert" betekent dus vooral: geen tekenen van slaperigheid.
 ALERT = "alert"
 SLAPERIG = "slaperig"
 ZEER_SLAPERIG = "zeer slaperig"
@@ -63,7 +66,8 @@ def bijdragen(s: Signalen) -> dict[str, float]:
 
 # Score (0-100) -> geschatte KSS. Stukgewijs lineair; de grenzen van de
 # niveaus (35 en 60) vallen op KSS 5,5 en 7.
-_KSS_PUNTEN = ((0.0, 3.0), (35.0, 5.5), (60.0, 7.0), (100.0, 9.0))
+# 35 -> KSS 5,5 (grens slaperig), 50 -> KSS 6,5 (grens zeer slaperig, ~KSS 7).
+_KSS_PUNTEN = ((0.0, 3.0), (35.0, 5.5), (50.0, 6.5), (100.0, 9.0))
 
 
 def kss_uit_score(score: float) -> float:
@@ -74,8 +78,24 @@ def kss_uit_score(score: float) -> float:
     return 9.0
 
 
+# PERCLOS is de best gevalideerde oogmaat (Wierwille 1994; Dinges 1998). Op zichzelf
+# moet hij al een niveau kunnen bepalen: PERCLOS 15% = slaperig, 30% = zeer slaperig.
+_PERCLOS_PUNTEN = ((0.04, 0.0), (0.15, 40.0), (0.30, 65.0), (0.50, 85.0))
+
+
+def perclos_score(perclos: float) -> float:
+    if perclos <= _PERCLOS_PUNTEN[0][0]:
+        return 0.0
+    for (x0, y0), (x1, y1) in zip(_PERCLOS_PUNTEN, _PERCLOS_PUNTEN[1:]):
+        if perclos <= x1:
+            return y0 + (y1 - y0) * (perclos - x0) / (x1 - x0)
+    return _PERCLOS_PUNTEN[-1][1]
+
+
 def ruwe_score(s: Signalen, gevoeligheid: float = 1.0) -> float:
-    return 100.0 * beperk(sum(bijdragen(s).values()) * gevoeligheid)
+    """Gewogen som van alle signalen, maar nooit lager dan wat PERCLOS alleen al zegt."""
+    som = 100.0 * sum(bijdragen(s).values())
+    return 100.0 * beperk(max(som, perclos_score(s.perclos)) * gevoeligheid / 100.0)
 
 
 class ScoreVolger:

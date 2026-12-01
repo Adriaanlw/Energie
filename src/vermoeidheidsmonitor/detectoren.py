@@ -230,3 +230,8 @@ class KnikDetector:
 
     def aantal(self, t: float, venster_s: float = 300.0) -> int:
         return sum(1 for s in self.knikken if s >= t - venster_s)
+
+    @property
+    def houding(self) -> Optional[float]:
+        """Je gewone hoofdhouding (mediaan pitch van de laatste 30 s), of None."""
+        return self._mediaan if self._houding.duur() >= 5.0 else None

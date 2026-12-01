@@ -28,7 +28,8 @@ _NIET_SLAAP = ("inbed", "in bed", "awake", "wakker")
 
 SAMENVOEG_GAT = timedelta(minutes=45)  # korte wakkere momenten binnen één nacht
 MIN_EPISODE = timedelta(minutes=20)
-DAGGRENS_UUR = 18  # slaap die na 18:00 eindigt hoort bij de volgende "wekdag"
+MIN_HOOFDSLAAP_U = 3.0  # korter = dutje, telt niet als nachtslaap
+WEKDAG_VERSCHUIVING_U = 9.0  # midden van de slaap + 9 uur bepaalt bij welke dag hij hoort
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,8 @@ class Episode:
 
     @property
     def duur_u(self) -> float:
-        return (self.eind - self.start).total_seconds() / 3600
+        # Echte verstreken tijd, ook in de nacht van de zomer-/wintertijdwissel.
+        return (self.eind.timestamp() - self.start.timestamp()) / 3600
 
 
 # ---------------------------------------------------------------------------
@@ -234,16 +236,29 @@ def laad_slaap(pad: Path, tz: tzinfo) -> list[Episode]:
 
 
 # ---------------------------------------------------------------------------
+def midden(e: Episode) -> datetime:
+    return e.start + (e.eind - e.start) / 2
+
+
 def wekdag(e: Episode) -> date:
-    """De dag waarop je uit deze slaap wakker werd (na 18:00 telt als volgende dag)."""
-    eind = e.eind
-    return (eind + timedelta(days=1)).date() if eind.hour >= DAGGRENS_UUR else eind.date()
+    """De dag waarbij deze slaap hoort (de dag waarop je eruit wakker wordt).
+
+    Bepaald via het midden van de slaap, niet het eind: een nacht van 23:00-07:00
+    (midden 03:00) en een late nacht van 04:00-12:30 horen allebei bij die dag.
+    """
+    return (midden(e) + timedelta(hours=WEKDAG_VERSCHUIVING_U)).date()
+
+
+def is_dutje(e: Episode) -> bool:
+    return e.duur_u < MIN_HOOFDSLAAP_U
 
 
 def hoofdslaap_per_dag(episodes: list[Episode]) -> dict[date, Episode]:
-    """Per wekdag de langste slaapperiode (dutjes tellen hier niet mee)."""
+    """Per wekdag de langste slaapperiode van minstens 3 uur (dutjes tellen niet mee)."""
     per_dag: dict[date, Episode] = {}
     for e in episodes:
+        if is_dutje(e):
+            continue
         d = wekdag(e)
         if d not in per_dag or e.duur_u > per_dag[d].duur_u:
             per_dag[d] = e
@@ -256,15 +271,24 @@ def uren_na_middernacht(t: datetime) -> float:
     return u - 24 if u >= 12 else u
 
 
+def midslaap_uren(e: Episode) -> float:
+    """Midden van de slaap in uren na middernacht van de wekdag (kan <0 zijn: 23:30 = -0,5)."""
+    d = wekdag(e)
+    nul = datetime(d.year, d.month, d.day, tzinfo=e.start.tzinfo)
+    return (midden(e).timestamp() - nul.timestamp()) / 3600
+
+
 def gewoonte(episodes: list[Episode], n: int = 7) -> Optional[tuple[float, float]]:
-    """Mediaan (inslapen, wakker worden) van de laatste n nachten, in uren na middernacht."""
-    nachten = sorted(hoofdslaap_per_dag(episodes).items())[-n:]
+    """Mediaan (inslapen, wakker worden) van de laatste n nachten, in uren na middernacht.
+
+    Via midden en duur, zodat ook wektijden na 12:00 (laat slapen) goed gaan.
+    """
+    nachten = [e for _, e in sorted(hoofdslaap_per_dag(episodes).items())[-n:] if not e.aangevuld]
     if not nachten:
         return None
-    return (
-        median(uren_na_middernacht(e.start) for _, e in nachten),
-        median(uren_na_middernacht(e.eind) for _, e in nachten),
-    )
+    m = median(midslaap_uren(e) for e in nachten)
+    duur = median(e.duur_u for e in nachten)
+    return m - duur / 2, m + duur / 2
 
 
 def vul_ontbrekende_nachten(
@@ -279,7 +303,7 @@ def vul_ontbrekende_nachten(
         if d not in per_dag:
             middernacht = datetime(d.year, d.month, d.day, tzinfo=tz)
             s = middernacht + timedelta(hours=gew[0])
-            e = middernacht + timedelta(hours=gew[1])
+            e = s + timedelta(hours=gew[1] - gew[0])
             if e > s:
                 extra.append(Episode(s, e, aangevuld=True))
         d += timedelta(days=1)
@@ -314,10 +338,13 @@ def laad_dagtotalen(pad: Path, tz: tzinfo) -> dict[str, dict[date, float]]:
     if not pad.exists():
         return uit
     uren: dict[date, set[int]] = {}
+    aantal_hartslag: dict[date, int] = {}
+    gezien: set[tuple[str, float]] = set()  # overlappende exports niet dubbel tellen
 
     def hartslag(t: Optional[datetime]) -> None:
         if t is not None:
             uren.setdefault(t.date(), set()).add(t.hour)
+            aantal_hartslag[t.date()] = aantal_hartslag.get(t.date(), 0) + 1
     bestanden = sorted(p for p in pad.rglob("*") if p.is_file()) if pad.is_dir() else [pad]
     per_type = {v: k for k, v in XML_TYPEN.items()}
 
@@ -326,8 +353,13 @@ def laad_dagtotalen(pad: Path, tz: tzinfo) -> dict[str, dict[date, float]]:
             m = float(waarde)
         except (TypeError, ValueError):
             return
-        if t is not None and m >= 0:
-            uit[soort][t.date()] = uit[soort].get(t.date(), 0.0) + m
+        if t is None or m < 0:
+            return
+        sleutel = (soort, t.timestamp())
+        if sleutel in gezien:
+            return
+        gezien.add(sleutel)
+        uit[soort][t.date()] = uit[soort].get(t.date(), 0.0) + m
 
     for b in bestanden:
         try:
@@ -353,7 +385,8 @@ def laad_dagtotalen(pad: Path, tz: tzinfo) -> dict[str, dict[date, float]]:
                             hartslag(lees_tijd(str(r.get("date", "")), tz))
         except (OSError, ValueError, ET.ParseError):
             continue
-    uit["draaguren"] = {d: float(len(u)) for d, u in uren.items()}
+    # Draagtijd alleen als de hartslag per meting is geëxporteerd (niet samengevat per dag).
+    uit["draaguren"] = {d: float(len(u)) for d, u in uren.items() if aantal_hartslag.get(d, 0) >= 6}
     return uit
 
 

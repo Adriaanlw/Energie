@@ -105,3 +105,39 @@ def test_score_snel_beschikbaar_na_kalibratie():
     mon = Monitor(Instellingen())
     toestand = _draai(mon, stroom(37))
     assert toestand.score is not None
+
+
+def test_geen_melding_als_je_weg_bent():
+    """Na een slaperige periode en daarna 3 uur niemand in beeld: geen herhaalde meldingen."""
+    from vermoeidheidsmonitor.meldingen import Melder
+    from vermoeidheidsmonitor.monitor import METEN
+
+    mon = Monitor(Instellingen())
+    melder = Melder(1200, 180, geluid=False, verstuur=lambda *a: True)
+    for t, m in stroom(400, half_dicht_fractie=0.25, knipperduur_s=0.35, seed=2):
+        toestand = mon.update(t, m)
+        melder.verwerk(t, toestand.niveau if toestand.status == METEN else None, toestand.gebeurtenissen)
+    voor = len(melder.verstuurd)
+    t = 400.0
+    while t < 400 + 3 * 3600:
+        toestand = mon.update(t, None)
+        melder.verwerk(t, toestand.niveau if toestand.status == METEN else None, toestand.gebeurtenissen)
+        t += 1.0
+    assert len(melder.verstuurd) == voor
+
+
+def test_naar_beneden_kijken_telt_niet_als_ogen_dicht():
+    mon = Monitor(Instellingen())
+    _draai(mon, stroom(60))
+    toestand = mon.update(60.0, meting(0.9, pitch=35.0))  # kijkt naar toetsenbord: oogleden lager
+    assert toestand.sluiting is None
+
+
+def test_geheugen_blijft_begrensd():
+    mon = Monitor(Instellingen())
+    _draai(mon, stroom(60))
+    r = mon.referentie
+    for i in range(20000):
+        r.voeg_toe(60 + i * 0.5, 0.3, 0.1)
+        r.waarden(60 + i * 0.5)
+    assert len(r.sessie_ear_waarden) <= 7200

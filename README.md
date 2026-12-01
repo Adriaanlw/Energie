@@ -13,71 +13,79 @@ echt loopt.
 Je hoeft niets te starten. Na de installatie draait alles op de achtergrond en zie je
 rechtsboven in je menubalk een bolletje met je niveau:
 
-| | Niveau | KSS (Karolinska Sleepiness Scale) |
+| | Niveau | Betekenis |
 |---|---|---|
-| 🟢 | alert | 1-4 |
-| 🟡 | redelijk alert | 5 |
-| 🟠 | slaperig | 6-7 |
-| 🔴 | zeer slaperig | 7-9 |
-| ⏸ | gepauzeerd (camera vrij) | |
+| 🟢 | alert | je bent wakker en scherp |
+| 🟡 | neutraal | niet echt alert, niet slaperig |
+| 🟠 | slaperig | eerste tekenen van slaperigheid |
+| 🔴 | zeer slaperig | je concentratie en reactietijd gaan merkbaar achteruit: pauze |
+| ⏸ | gepauzeerd | camera staat uit |
 
-Klik op het bolletje voor je fase ("ochtendpiek tot 11:20"), hoe lang je nog alert blijft,
-je bedtijd, en knoppen om te pauzeren.
+(De niveaus volgen de Karolinska Sleepiness Scale, de meest gebruikte wetenschappelijke schaal
+voor slaperigheid: alert = 1-4, neutraal = 5, slaperig = 6, zeer slaperig = 7-9.)
+
+Klik op het bolletje en je ziet in welke fase van de dag je zit ("ochtendpiek tot 11:20"), hoe
+lang je nog alert blijft en hoe laat je naar bed moet. Ook kun je daar pauzeren en aangeven hoe
+slaperig je je voelt.
 
 ---
 
 ## Installeren (Mac): eenmalig, ongeveer 10 minuten
 
-**1. Python installeren**
-Ga naar <https://www.python.org/downloads/>, download de nieuwste versie voor macOS en
-installeer die (gewoon steeds op "Ga door" klikken).
+Je hebt een internetverbinding nodig. Verder hoef je niets vooraf te installeren.
 
-**2. Dit project downloaden en installeren**
-1. Download dit project als ZIP (op GitHub: groene knop **Code → Download ZIP**) en pak het
-   uit, bijvoorbeeld in je map Documenten.
-2. Klik met de **rechtermuisknop** op `installeer_mac.command` en kies **Open** (de eerste
-   keer weigert macOS een dubbelklik op gedownloade scripts). Bevestig met **Open**.
-3. Wacht tot het klaar is. macOS vraagt om toegang tot de **camera** voor "Energie": klik op
-   **Sta toe**.
+1. **Download** dit project: op GitHub de groene knop **Code → Download ZIP**. Je Mac pakt het
+   zip-bestand meestal vanzelf uit in **Downloads**.
+2. **Open Terminal**: druk op **⌘ + spatie**, typ `Terminal` en druk op Enter.
+3. Typ `bash` en dan **een spatie** (nog niet op Enter drukken).
+4. **Sleep** het bestand `installeer_mac.command` uit de gedownloade map naar het Terminal-venster
+   en druk op **Enter**.
+   (Dubbelklikken werkt niet: macOS blokkeert gedownloade scripts. Via Terminal mag het wel.)
+5. Wacht tot er "Klaar!" staat. Het installatiescript zet alles in een vaste programmamap en
+   haalt zelf de juiste versie van Python op. Je mag de gedownloade map daarna weggooien.
+6. macOS vraagt om toegang tot de **camera** voor "Energie": klik op **Sta toe**.
+7. Er verschijnt een korte **welkomstuitleg**. Daarin:
+   * zie je een testmelding. Zie je die niet, zet dan meldingen aan voor "Scripteditor" bij
+     Systeeminstellingen → Meldingen;
+   * kies je je **slaapgegevens**. Het programma zoekt zelf naar de map van Health Auto Export
+     in iCloud Drive en vraagt alleen of het die mag gebruiken;
+   * kun je je **agenda** koppelen. Dan weet het programma hoe laat je op moet; macOS vraagt
+     één keer om toestemming.
 
-Rechtsboven verschijnt nu het bolletje. Het start voortaan vanzelf bij het inloggen.
+Het bolletje start voortaan vanzelf bij het inloggen. Heb je op **Stoppen** geklikt? Open dan
+**Energie** via Spotlight (⌘ + spatie, typ "Energie").
 
-**3. Slaapgegevens koppelen (Apple Watch / iPhone)**
-Je hebt Health Auto Export al. Zo stel je het in:
-1. Open Health Auto Export → **Automations** → nieuwe automatisering → **iCloud Drive**.
+### Health Auto Export instellen (op je iPhone)
+
+Health Auto Export zet je slaap- en horlogegegevens elke dag in iCloud Drive. Voor
+automatische exports heb je de betaalde versie (Premium) nodig. De namen in de app kunnen per
+versie iets verschillen.
+
+1. Open Health Auto Export → **Automations** → nieuwe automatisering → bestemming **iCloud Drive**.
 2. Kies als gegevens: **Sleep Analysis**, **Time in Daylight**, **Apple Exercise Time**,
-   **Step Count** en **Heart Rate**. Formaat **JSON**, periode **dagelijks**.
-3. Kies als map bijvoorbeeld `iCloud Drive/Health Auto Export`.
-4. Open op je Mac **Terminal** (via Spotlight: ⌘-spatie, typ "Terminal") en typ:
-   ```bash
-   energieplanner instellen --slaapbron "~/Library/Mobile Documents/com~apple~CloudDocs/Health Auto Export"
-   ```
-   Staat de map ergens anders, sleep hem dan naar het Terminal-venster om het pad te krijgen.
+   **Step Count** en **Heart Rate**.
+3. Formaat **JSON**. Zet de **samenvatting (aggregatie) per uur of per minuut**, niet per dag. Aan
+   de hartslag per uur ziet het programma of je je horloge die dag droeg.
+4. Periode: **de afgelopen 7 dagen**, elke dag. Dubbele gegevens worden er vanzelf uitgefilterd.
 
-Geen Health Auto Export? Exporteer dan in de Gezondheid-app → je profielfoto →
-**Exporteer alle gezondheidsgegevens**, pak `export.zip` uit en gebruik `export.xml` als slaapbron.
+Geen Health Auto Export? Exporteer dan in de Gezondheid-app → je profielfoto → **Exporteer alle
+gezondheidsgegevens**, pak `export.zip` uit en kies die map via het bolletje → **Instellingen** →
+**Kies map met slaapgegevens**. Dat moet je dan wel af en toe herhalen.
 
-**4. Agenda koppelen (aanbevolen)**
-```bash
-energieplanner instellen --agenda mac --voorbereiding 60
-```
-macOS vraagt één keer om toegang tot je agenda. Wil je alleen bepaalde agenda's laten meetellen:
-`--kalenders Werk,Studie`. `--voorbereiding` is het aantal minuten tussen opstaan en je eerste
-afspraak, inclusief reizen.
+### Windows
 
-Daarmee weet de planner hoe laat je op moet. Zonder ochtendverplichtingen schuift hij je
-wektijd langzaam naar je natuurlijke ritme. Komt er een vroege verplichting aan, dan begint hij
-een paar dagen vooraf met elke dag een half uur eerder.
-
-**Windows** werkt ook: gebruik `installeer_windows.bat`. Er is daar geen menubalk-bolletje,
-alleen meldingen. Let op: op Windows kan maar één programma tegelijk de camera gebruiken.
-Pauzeer voor een videogesprek met `energie pauze 60`.
+Gebruik `installeer_windows.bat` (daarvoor moet je eerst Python 3.12 installeren via python.org).
+Er is daar geen bolletje, alleen meldingen. Let op: op Windows kan maar één programma tegelijk de
+camera gebruiken. Pauzeer voor een videogesprek met `energie pauze 60`.
 
 ---
 
 ## Dagelijks gebruik
 
-Niets. Kijk af en toe naar het bolletje en lees de meldingen:
+Niets. Kijk af en toe naar het bolletje en lees de meldingen. Wil je de voorspelling sneller
+persoonlijk maken, kies dan een paar keer per week in het menu **Hoe slaperig voel ik me?**.
+
+Je krijgt meldingen voor:
 
 * licht: daglichtlamp of naar buiten binnen een uur na het opstaan,
 * je ochtendpiek, middagdip en tweede piek als ze beginnen,
@@ -85,8 +93,10 @@ Niets. Kijk af en toe naar het bolletje en lees de meldingen:
 * licht dimmen (2,5 uur voor bedtijd) en naar bed,
 * een waarschuwing als je erg slaperig wordt of je ogen dichtvallen.
 
-Wil je meer zien? Dubbelklik op `vandaag_mac.command`, of kies in het menu van het bolletje
-**Dagoverzicht en advies**. In Terminal kan ook:
+De camera rust vanzelf als je scherm vergrendeld is of als je 10 minuten niet in beeld bent.
+
+Wil je meer zien? Kies in het menu van het bolletje **Dagoverzicht en advies**. Je ziet dan je
+energiecurve, je fasen, het licht- en slaapadvies en je planning. In Terminal kan ook:
 
 | Opdracht | Wat je ziet |
 |---|---|
@@ -98,7 +108,8 @@ Wil je meer zien? Dubbelklik op `vandaag_mac.command`, of kies in het menu van h
 | `energieplanner reis --naar Tokyo --vertrek 2027-03-01 --terug 2027-03-15` | jetlagplan: wanneer licht zoeken/vermijden en slapen |
 | `energieplanner scenario later 2` | wat te doen als je 2 uur later naar bed gaat |
 | `energieplanner scenario eerder 1.5 --dagen 3` | wat te doen als je 3 dagen 1,5 uur eerder op moet |
-| `energieplanner kalibreer` | model persoonlijk maken met de camerametingen (na ~1 week) |
+| `energieplanner voel 4` | aangeven hoe slaperig je je voelt (1-9), net als in het menu |
+| `energieplanner kalibreer` | nu meteen persoonlijk maken (gebeurt ook vanzelf elke week) |
 | `energie pauze 30` / `energie hervat` / `energie status` | de achtergronddienst besturen |
 | `vermoeidheidsmonitor` | venster met camerabeeld en alle metingen |
 
@@ -111,10 +122,10 @@ Wil je meer zien? Dubbelklik op `vandaag_mac.command`, of kies in het menu van h
 | Je ogen (bril, lenzen, vieze glazen) | De camera vergelijkt je ogen steeds met hoe ze er de laatste minuten op hun meest open momenten uitzagen | direct, binnen ~3 min aangepast |
 | Je biologische klok | Volgt je slaaptijden, maar traag (max ~1 uur per dag), zoals de echte klok | na een paar nachten |
 | Onregelmatige nachten | Eén late nacht schuift de klok maar deels; de onzekerheid (bandbreedte) wordt groter | direct |
-| Slaapbehoefte | Gemiddelde slaap op vrije dagen; later ook: na hoeveel slaap was je het alertst | ~2 weken |
+| Slaapbehoefte | Je gemiddelde slaap over de week; later ook: na hoeveel slaap je het alertst was | ~2 weken |
 | Chronotype | MCTQ: midden van je slaap op vrije dagen, gecorrigeerd voor inhaalslaap | voorlopig na 2 weken, betrouwbaar na 4 |
-| Vorm van je dag | Kalibratie op camerametingen: verschuiving van je klok, diepte van je middagdip, schaal | ~1 week met camera (`energieplanner kalibreer`) |
-| Vandaag | Ben je het afgelopen half uur slaperiger dan voorspeld, dan schuift de voorspelling mee | direct |
+| Vorm van je dag | Elke week vanzelf: verschuiving van je klok en diepte van je middagdip, uit je eigen inschattingen ("Hoe slaperig voel ik me?") en momenten waarop de camera slaperigheid zag | na ~1-2 weken |
+| Vandaag | Ziet de camera dat je slaperiger bent dan voorspeld, of geef je zelf iets aan, dan schuift de voorspelling mee | direct |
 | Dagen zonder horloge | Tellen als *onbekend*, niet als 0. Nachten zonder gegevens worden aangevuld met je gewoonte | |
 | Horloge maar half om | Aan je hartslagmetingen ziet hij hoeveel uur het horloge om was. Onder 12 uur tellen daglicht, stappen en sport van die dag niet mee | |
 
@@ -126,8 +137,9 @@ Meer uitleg en de wetenschap erachter:
 
 Geen camerabeeld wordt opgeslagen of verstuurd. Bewaard worden alleen getallen (score per
 10 seconden, je referentie, je instellingen), lokaal in
-`~/Library/Application Support/Vermoeidheidsmonitor` en `~/Library/Application Support/Energieplanner`.
-Het groene cameralampje brandt zolang de dienst meet; pauzeer via het bolletje als je dat wilt.
+`~/Library/Application Support/Vermoeidheidsmonitor` en `~/Library/Application Support/Energieplanner`
+(het programma zelf staat in `~/Library/Application Support/Energie`).
+Het groene cameralampje brandt zolang de dienst meet. Pauzeer via het bolletje als je dat wilt.
 
 ## Voor ontwikkelaars
 

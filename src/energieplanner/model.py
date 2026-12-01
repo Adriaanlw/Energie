@@ -18,21 +18,29 @@ standaardwaarden; ze konden vanuit de bouwomgeving niet opnieuw tegen het artike
 worden gecontroleerd. De tests controleren wel dat ze de bekende
 uitkomsten opleveren (KSS ~3 in de ochtend, ~7-8 in de nacht bij doorhalen).
 
-Uitbreiding (standaard aan): een 12-uurscomponent voor de middagdip
-("post-lunch dip"). Het originele model heeft die niet. Zonder die component
-is alertheid de hele middag vrijwel vlak, met een hoogtepunt rond 16:00. Veel
-studies vinden een piek in de late ochtend, een dip tussen 13:00 en 16:00 en
-een tweede piek in de vroege avond (o.a. Monk 2005). Met amplitude 1,0 (ongeveer
-0,3-0,6 KSS-punt) geeft het model precies dat patroon. Hoe diep de dip is,
-verschilt sterk per persoon; de kalibratie kiest de amplitude (0,5 / 1,0 / 1,5)
-die het best bij jouw metingen past.
+Uitbreiding 1 (standaard aan): een middagdip ("post-lunch dip"). Het
+originele model heeft die niet; dan is alertheid de hele middag vrijwel vlak.
+Veel studies vinden een piek in de late ochtend, een dip tussen 13:00 en 16:00
+en een tweede piek in de late middag/vroege avond (o.a. Monk 2005). We voegen
+daarom een klokgebonden dal toe (gaussisch, breedte 1,5 uur, 2,8 uur voor de
+acrofase van C). Bewust geen volle 12-uursgolf: die zou ook 's nachts en vroeg
+in de ochtend effect hebben, waarvoor geen bewijs is. Diepte ~0,35 KSS; de
+kalibratie kiest 0,75 / 1,5 / 2,25.
+
+Uitbreiding 2: slaapinertie hangt af van hoe lang je sliep. Na een kort dutje
+(<= 20 min) is er nauwelijks inertie (Brooks & Lack 2006); na een volle nacht
+het volle effect. W wordt daarom geschaald met 1 - e^(-slaapduur / 1 uur).
+
+Vereenvoudiging: het originele model heeft tijdens slaap een "breekpunt" in
+het herstel van S; hier is het herstel puur exponentieel. Voor de dagcurve na
+een normale nacht maakt dat weinig uit.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, tzinfo
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Optional
 
 import numpy as np
@@ -54,7 +62,8 @@ class Parameters:
     w_d: float = -1.51
     kss_a: float = 10.6
     kss_b: float = -0.6
-    dip_amplitude: float = 1.0  # 0 = originele model zonder middagdip
+    dip_amplitude: float = 1.5  # 0 = originele model zonder middagdip
+    dip_breedte_u: float = 1.5
     dip_voor_acrofase: float = 2.8  # dal van de dip ligt 2,8 uur voor de acrofase
     # Midslaap waarbij de acrofase 16,8 geldt (slaap ~23:00-07:00).
     referentie_midslaap: float = 3.0
@@ -84,7 +93,8 @@ def proces_c(uur: np.ndarray, p: Parameters) -> np.ndarray:
     c = p.c_amplitude * np.cos(2 * np.pi * (uur - p.c_acrofase) / 24)
     if p.dip_amplitude:
         dal = p.c_acrofase - p.dip_voor_acrofase
-        c = c - p.dip_amplitude * np.cos(2 * np.pi * (uur - dal) / 12)
+        afstand = (uur - dal + 12) % 24 - 12  # uren tot het dal, -12..12
+        c = c - p.dip_amplitude * np.exp(-(afstand**2) / (2 * p.dip_breedte_u**2))
     return c
 
 
@@ -102,7 +112,8 @@ class Curve:
         return self.s + self.c + self.w
 
     def index(self, t: datetime) -> int:
-        i = int(round((t - self.tijden[0]) / STAP))
+        # Op echte tijd (timestamp), zodat tijdzones en zomertijd niet uitmaken.
+        i = int(round((t.timestamp() - self.tijden[0].timestamp()) / STAP.total_seconds()))
         return max(0, min(len(self.tijden) - 1, i))
 
     def kss_op(self, t: datetime) -> float:
@@ -123,14 +134,18 @@ def simuleer(
     Begin minstens een week vóór de periode die je wilt zien: dan is de
     beginwaarde van S uitgedoofd en telt je slaapgeschiedenis (slaapschuld) mee.
     """
-    n = int((tot - van) / STAP) + 1
-    tijden = [van + i * STAP for i in range(n)]
+    # Stappen van 5 echte minuten (in UTC), weergegeven in de lokale tijdzone.
+    van_utc = van.astimezone(timezone.utc)
+    stap_s = STAP.total_seconds()
+    n = int((tot.timestamp() - van.timestamp()) // stap_s) + 1
+    tijden = [(van_utc + i * STAP).astimezone(tz) for i in range(n)]
+    t0 = van.timestamp()
     wakker = np.ones(n, dtype=bool)
     for e in episodes:
         if e.eind <= van or e.start >= tot:
             continue
-        i0 = max(0, int(math.ceil((e.start - van) / STAP)))
-        i1 = min(n, int(math.ceil((e.eind - van) / STAP)))
+        i0 = max(0, int(math.ceil((e.start.timestamp() - t0) / stap_s)))
+        i1 = min(n, int(math.ceil((e.eind.timestamp() - t0) / stap_s)))
         wakker[i0:i1] = False
 
     dt = STAP.total_seconds() / 3600
@@ -140,16 +155,23 @@ def simuleer(
     w = np.zeros(n)
     huidige = s_start
     uren_wakker = 0.0
+    uren_geslapen = 8.0  # aanname voor het begin van de simulatie
+    inertie = 1.0
     for i in range(n):
         if wakker[i]:
-            uren_wakker = uren_wakker + dt if i > 0 and wakker[i - 1] else 0.0
+            if i > 0 and not wakker[i - 1]:
+                uren_wakker = 0.0
+                inertie = 1.0 - math.exp(-uren_geslapen)  # kort dutje = weinig inertie
+            elif i > 0:
+                uren_wakker += dt
             huidige = p.s_onder + (huidige - p.s_onder) * daal
-            w[i] = p.w_c * math.exp(p.w_d * uren_wakker)
+            w[i] = inertie * p.w_c * math.exp(p.w_d * uren_wakker)
         else:
+            uren_geslapen = uren_geslapen + dt if i > 0 and not wakker[i - 1] else dt
             huidige = p.s_boven - (p.s_boven - huidige) * herstel
         s[i] = huidige
 
-    uur = np.array([klok_uur(t.astimezone(tz)) for t in tijden])
+    uur = np.array([klok_uur(t) for t in tijden])
     c = proces_c(uur, p)
     kss = p.kss_a + p.kss_b * (s + c + w)
     if kalibratie is not None:
@@ -172,12 +194,16 @@ KSS_OMSCHRIJVING = {
 }
 
 
+# Eén indeling voor het hele project (ook de monitor en de menubalk):
+#   alert          KSS 1-4
+#   neutraal       KSS 5   ("niet alert, niet slaperig")
+#   slaperig       KSS 6
+#   zeer slaperig  KSS 7-9 (vanaf 7 nemen reactietijd en concentratie aantoonbaar af)
+NIVEAU_GRENZEN = ((4.5, "alert"), (5.5, "neutraal"), (6.5, "slaperig"))
+
+
 def kss_niveau(kss: float) -> str:
-    """Zelfde indeling als de vermoeidheidsmonitor."""
-    if kss < 4.5:
-        return "alert"
-    if kss < 5.5:
-        return "redelijk alert"
-    if kss < 7.0:
-        return "slaperig"
+    for grens, naam in NIVEAU_GRENZEN:
+        if kss < grens:
+            return naam
     return "zeer slaperig"

@@ -96,9 +96,9 @@ class OogReferentie:
         self._knipper = RollendVenster(venster_s)
         self._cache_t = -1e9
         self._cache: tuple[Optional[float], Optional[float]] = (None, None)
-        # Maximum (meest open) sessiewaarden ooit in deze sessie, voor het profiel.
-        self.sessie_ear_waarden: list[float] = []
-        self.sessie_knipper_waarden: list[float] = []
+        # Referentiewaarden van deze sessie, voor het profiel (begrensd: de dienst draait wekenlang).
+        self.sessie_ear_waarden: deque[float] = deque(maxlen=7200)
+        self.sessie_knipper_waarden: deque[float] = deque(maxlen=7200)
         self.na_herkalibratie = False
 
     def voeg_toe(self, t: float, ear: float, knippermaat: Optional[float]) -> None:

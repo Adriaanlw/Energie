@@ -1,41 +1,68 @@
 #!/bin/bash
-# Dubbelklik dit bestand om alles te installeren. Daarna start alles vanzelf bij het inloggen.
-set -e
-cd "$(dirname "$0")"
+# Installeert Energie. Daarna start alles vanzelf bij het inloggen.
+#
+# Zo start je dit script (macOS blokkeert dubbelklikken op gedownloade scripts):
+#   1. Open Terminal (Spotlight: cmd-spatie, typ "Terminal", Enter).
+#   2. Typ:  bash   (met een spatie erachter)
+#   3. Sleep dit bestand in het Terminal-venster en druk op Enter.
+set -euo pipefail
+trap 'echo; echo "Er ging iets mis bij de installatie (zie de melding hierboven)."; echo "Stuur een schermafbeelding van dit venster, dan kijk ik mee."; read -r -p "Druk op Enter om te sluiten..."; exit 1' ERR
 
-PY=""
-for kandidaat in python3.13 python3.12 python3.11 python3.10 python3; do
-  if command -v "$kandidaat" >/dev/null 2>&1 && "$kandidaat" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
-    PY="$kandidaat"; break
-  fi
-done
-if [ -z "$PY" ]; then
-  echo "Python 3.10 of nieuwer is niet gevonden."
-  echo "Installeer het via https://www.python.org/downloads/ en dubbelklik daarna opnieuw op dit bestand."
-  read -r -p "Druk op Enter om te sluiten..."
-  exit 1
+BRON="$(cd "$(dirname "$0")" && pwd)"
+DOEL="$HOME/Library/Application Support/Energie"
+APP="$DOEL/app"
+VENV="$DOEL/venv"
+UV="$HOME/.local/bin/uv"
+
+echo "Energie installeren in: $DOEL"
+echo
+
+# Downloadmarkering weghalen, zodat de andere scripts gewoon werken.
+xattr -dr com.apple.quarantine "$BRON" 2>/dev/null || true
+
+# 1. uv: haalt zelf de juiste Python op (3.12), los van wat er op je Mac staat.
+if [ ! -x "$UV" ]; then
+  echo "Hulpprogramma 'uv' installeren (eenmalig)..."
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh
 fi
 
-echo "Python gevonden: $("$PY" --version)"
-"$PY" -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -e .
-chmod +x *.command
+# 2. Programmabestanden kopiëren naar een vaste plek (niet in Downloads/Documenten:
+#    dan vraagt macOS steeds om toestemming en kan iCloud de bestanden wegzetten).
+mkdir -p "$APP"
+rsync -a --delete --exclude ".venv" --exclude ".git" --exclude "__pycache__" "$BRON/" "$APP/"
 
-# Snelkoppelingen in je Terminal: energie, energieplanner, vermoeidheidsmonitor
+# 3. Python-omgeving met alle onderdelen.
+echo "Onderdelen installeren (een paar minuten)..."
+"$UV" venv --quiet --allow-existing --python 3.12 "$VENV"
+"$UV" pip install --quiet --python "$VENV/bin/python" -e "$APP"
+
+# 4. Opdrachten beschikbaar maken in Terminal: energie, energieplanner, vermoeidheidsmonitor.
 mkdir -p "$HOME/.local/bin"
 for prog in energie energieplanner vermoeidheidsmonitor; do
-  ln -sf "$PWD/.venv/bin/$prog" "$HOME/.local/bin/$prog"
+  ln -sf "$VENV/bin/$prog" "$HOME/.local/bin/$prog"
 done
-if ! grep -q '.local/bin' "$HOME/.zshrc" 2>/dev/null; then
+if ! grep -qs '.local/bin' "$HOME/.zshrc"; then
   echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc"
 fi
 
-# Achtergronddienst: start nu en voortaan bij het inloggen
-.venv/bin/energie autostart aan
+# 5. Achtergronddienst: Energie.app, start nu en voortaan bij het inloggen.
+"$VENV/bin/energie" autostart aan
 
+# 6. Controleren of hij draait.
 echo
-echo "Klaar! Rechtsboven in je menubalk verschijnt een bolletje met je alertheid."
-echo "macOS vraagt zo om toegang tot de camera (en eventueel je agenda) voor 'Energie': klik op Sta toe."
-echo "Volgende stap: koppel je slaapgegevens, zie LEESMIJ (README.md), stap 3."
+echo "Even controleren of alles draait..."
+for i in $(seq 1 20); do
+  if "$VENV/bin/energie" status >/dev/null 2>&1; then
+    echo
+    echo "Klaar! Rechtsboven in je menubalk staat nu een bolletje."
+    echo "macOS vraagt om toegang tot de camera voor 'Energie': klik op Sta toe."
+    echo "Daarna verschijnt een korte uitleg. Je mag de gedownloade map nu weggooien."
+    read -r -p "Druk op Enter om te sluiten..."
+    exit 0
+  fi
+  sleep 2
+done
+echo "De dienst lijkt niet te starten. Bekijk het logbestand:"
+echo "  $DOEL/../Vermoeidheidsmonitor/achtergrond-start.log"
+tail -20 "$HOME/Library/Application Support/Vermoeidheidsmonitor/achtergrond-start.log" 2>/dev/null || true
 read -r -p "Druk op Enter om te sluiten..."

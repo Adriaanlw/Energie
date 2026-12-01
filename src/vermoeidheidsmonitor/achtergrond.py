@@ -1,12 +1,14 @@
 """`energie`: de achtergronddienst die altijd draait.
 
-* meet continu je slaperigheid via de camera (15 beelden per seconde),
-* toont je niveau subtiel in de menubalk (Mac),
+* meet continu je slaperigheid via de camera (15 beelden per seconde, 640x480),
+  en laat de camera rusten als je weg bent of je scherm vergrendeld is,
+* toont je niveau als bolletje in de menubalk (Mac),
 * stuurt herinneringen van de energieplanner (licht, koffie, dimmen, bedtijd, fasen),
+* maakt de energieplanner elke week vanzelf persoonlijker (kalibratie),
 * start vanzelf bij het inloggen (`energie autostart aan`).
 
 Opdrachten:
-    energie                   dienst starten (doet de autostart ook)
+    energie                   dienst starten
     energie status            waar sta je nu
     energie pauze [minuten]   camera vrijgeven (bijv. voor een videogesprek)
     energie hervat
@@ -18,13 +20,14 @@ Opdrachten:
 from __future__ import annotations
 
 import os
+import plistlib
 import shlex
 import signal
 import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -32,8 +35,10 @@ from .besturing import Server, stuur
 from .instellingen import Instellingen
 from .paden import data_map
 
-NIVEAU_STIP = {"alert": "🟢", "redelijk alert": "🟡", "slaperig": "🟠", "zeer slaperig": "🔴"}
+NIVEAU_STIP = {"alert": "🟢", "neutraal": "🟡", "slaperig": "🟠", "zeer slaperig": "🔴"}
 LOG_MAX = 5 * 1024 * 1024
+KALIBREER_ELKE = timedelta(days=7)
+APP_ID = "nl.energie.app"
 
 
 def _tijd(t) -> str:
@@ -44,14 +49,27 @@ def _tijd(t) -> str:
     return f"{t:%H:%M}"
 
 
+def _log_draaien(pad: Path) -> None:
+    """Houdt het logbestand klein (de dienst draait wekenlang)."""
+    try:
+        if pad.exists() and pad.stat().st_size > LOG_MAX:
+            oud = pad.with_suffix(".log.1")
+            pad.replace(oud)
+            f = open(pad, "a", buffering=1, encoding="utf-8")
+            sys.stdout = sys.stderr = f
+    except OSError:
+        pass
+
+
 class Dienst:
     def __init__(self, map_: Path):
         from .kern import Meetlus
         from .meldingen import Melder
 
         inst = Instellingen()
+        self.map = map_
         self.melder = Melder(inst.melding_moe_pauze_s, inst.melding_lang_dicht_pauze_s, geluid=True)
-        self.lus = Meetlus(map_, inst, camera=0, max_fps=15.0, melder=self.melder)
+        self.lus = Meetlus(map_, inst, camera=0, max_fps=15.0, melder=self.melder, rusten_als_weg=True)
         self.stop_event = threading.Event()
         self.status: dict = {}
         self.planner = None
@@ -64,17 +82,18 @@ class Dienst:
 
     # -- besturing ---------------------------------------------------------
     def verwerk(self, regel: str) -> dict:
+        """Opdrachten via de lokale poort. Antwoordt direct (geen zware berekeningen)."""
         delen = regel.split()
         opdracht = delen[0].lower() if delen else "status"
         if opdracht == "status":
             return self.status
         if opdracht == "pauze":
             minuten = float(delen[1]) if len(delen) > 1 else None
-            self.lus.pauzeer(minuten)
-            self._ververs_status()
+            reden = delen[2] if len(delen) > 2 else None
+            self.lus.pauzeer(minuten, reden)
             return {"ok": True, "gepauzeerd": True}
         if opdracht == "hervat":
-            self.lus.hervat()
+            self.lus.hervat(alleen_reden=delen[1] if len(delen) > 1 else None)
             return {"ok": True}
         if opdracht == "herkalibreer":
             self.lus.herkalibreer()
@@ -87,10 +106,11 @@ class Dienst:
     # -- werk --------------------------------------------------------------
     def _ververs_status(self) -> None:
         t = self.lus.toestand
-        nu = datetime.now().astimezone()
+        nu = self._nu()
         status = {
             "tijd": nu.isoformat(timespec="seconds"),
             "gepauzeerd": self.lus.gepauzeerd,
+            "rust": self.lus.rust,
             "camera_fout": self.lus.camera_fout,
             "monitor_status": t.status if t else None,
         }
@@ -106,21 +126,74 @@ class Dienst:
             status.update({"kss": round(gemeten, 1), "niveau": kss_niveau(gemeten), "bron": "camera"})
         self.status = status
 
+    def _nu(self) -> datetime:
+        # Altijd met de echte tijdzone (niet een vaste afwijking), i.v.m. zomer-/wintertijd.
+        if self.planner is not None:
+            return datetime.now(self.planner.inst.tz)
+        return datetime.now().astimezone()
+
     def _herinneringen(self) -> None:
         if self.planner is None:
             return
         from .meldingen import systeemmelding
 
         try:
-            for titel, tekst in self.planner.herinneringen(datetime.now().astimezone()):
+            for titel, tekst in self.planner.herinneringen(self._nu()):
                 print(f"[{titel}] {tekst}", flush=True)
                 threading.Thread(target=systeemmelding, args=(titel, tekst, False), daemon=True).start()
         except Exception as e:
             print(f"Herinneringen mislukt: {e}", file=sys.stderr)
 
+    def _automatisch(self) -> None:
+        """Eens per dag: slaapbron zoeken als die nog niet is ingesteld, en wekelijks kalibreren."""
+        if self.planner is None:
+            return
+        from energieplanner import config as cfg
+
+        from .meldingen import systeemmelding
+
+        inst = cfg.laad(self.planner.map)
+        if not inst.slaapbron:
+            from energieplanner.bronnen import zoek_health_auto_export
+
+            gevonden = zoek_health_auto_export()
+            if gevonden:
+                inst.slaapbron = str(gevonden)
+                cfg.opslaan(inst, self.planner.map)
+                systeemmelding("Slaapgegevens gevonden", f"Ik gebruik voortaan: {gevonden.name}", False)
+        laatst = inst.kalibratie.get("datum") if inst.kalibratie else None
+        if laatst is None or datetime.now() - datetime.fromisoformat(laatst) >= KALIBREER_ELKE:
+            try:
+                self._kalibreer(inst)
+            except Exception as e:
+                print(f"Kalibratie mislukt: {e}", file=sys.stderr)
+
+    def _kalibreer(self, inst) -> None:
+        from energieplanner import config as cfg
+        from energieplanner.dienst import bouw_context
+        from energieplanner.kalibratie import kalibreer, lees_monitor, lees_zelfinschattingen
+
+        from .meldingen import systeemmelding
+        from .paden import logboek_map
+
+        ctx = bouw_context(inst, self.planner.map)
+        res = kalibreer(
+            ctx.episodes,
+            lees_monitor(logboek_map(self.map), inst.tz),
+            inst.tz,
+            ctx.params,
+            lees_zelfinschattingen(self.planner.map, inst.tz),
+        )
+        print(res.melding, flush=True)
+        if res.kalibratie is not None:
+            inst.kalibratie = {**res.kalibratie.__dict__, "datum": datetime.now().isoformat(timespec="seconds")}
+            cfg.opslaan(inst, self.planner.map)
+            systeemmelding("Je dagcurve is persoonlijker gemaakt",
+                           "De voorspelling is aangepast aan jouw metingen van de afgelopen tijd.", False)
+
     def werk(self) -> None:
-        vorige_status = 0.0
-        vorige_herinnering = 0.0
+        vorige_status = vorige_herinnering = vorige_log = 0.0
+        vorige_auto = time.monotonic() - 23.5 * 3600  # eerste keer na ~30 min
         try:
             while not self.stop_event.is_set():
                 try:
@@ -138,11 +211,36 @@ class Dienst:
                 if nu - vorige_herinnering >= 60:
                     vorige_herinnering = nu
                     self._herinneringen()
+                if nu - vorige_log >= 3600:
+                    vorige_log = nu
+                    _log_draaien(self.map / "achtergrond.log")
+                if nu - vorige_auto >= 24 * 3600:
+                    vorige_auto = nu
+                    threading.Thread(target=self._automatisch_veilig, daemon=True).start()
         finally:
             self.lus.sluit()
 
+    def _automatisch_veilig(self) -> None:
+        try:
+            self._automatisch()
+        except Exception as e:
+            print(f"Automatische taak mislukt: {e}", file=sys.stderr)
+
 
 # ---------------------------------------------------------------------------
+def _vraag_camera_toegang() -> None:
+    """Vraag cameratoestemming op de hoofdthread (anders kan OpenCV er niet op wachten)."""
+    if sys.platform != "darwin":
+        return
+    try:
+        import AVFoundation  # type: ignore
+    except ImportError:
+        return
+    media = AVFoundation.AVMediaTypeVideo
+    if AVFoundation.AVCaptureDevice.authorizationStatusForMediaType_(media) == 0:  # nog niet gevraagd
+        AVFoundation.AVCaptureDevice.requestAccessForMediaType_completionHandler_(media, lambda ok: None)
+
+
 def _menubalk(dienst: Dienst) -> bool:
     """Toont het niveau in de Mac-menubalk. False als dat niet kan (geen Mac / geen rumps)."""
     if sys.platform != "darwin":
@@ -152,6 +250,22 @@ def _menubalk(dienst: Dienst) -> bool:
     except ImportError:
         return False
 
+    from energieplanner import config as cfg
+    from energieplanner.kalibratie import voeg_zelfinschatting_toe
+    from energieplanner.model import KSS_OMSCHRIJVING
+
+    from .meldingen import systeemmelding
+
+    def planner_map() -> Path:
+        return dienst.planner.map if dienst.planner else cfg.data_map()
+
+    def toon(item, tekst: str) -> None:
+        item.title = tekst or " "
+        try:
+            item._menuitem.setHidden_(not tekst)
+        except Exception:
+            pass
+
     class App(rumps.App):
         def __init__(self):
             super().__init__("Energie", title="○", quit_button=None)
@@ -160,63 +274,204 @@ def _menubalk(dienst: Dienst) -> bool:
             self.r_uitleg = rumps.MenuItem("")
             self.r_alert = rumps.MenuItem("")
             self.r_bed = rumps.MenuItem("")
+            self.r_camera = rumps.MenuItem("Camera-toegang openen...", callback=self.camera_instellingen)
+            voel = rumps.MenuItem("Hoe slaperig voel ik me?")
+            for k in range(1, 10):
+                voel.add(rumps.MenuItem(f"{k} - {KSS_OMSCHRIJVING[k]}", callback=self.maak_voel(k)))
+            inst_menu = rumps.MenuItem("Instellingen")
+            inst_menu.add(rumps.MenuItem("Kies map met slaapgegevens...", callback=self.kies_slaap))
+            inst_menu.add(rumps.MenuItem("Agenda koppelen", callback=self.koppel_agenda))
+            self.r_herinner = rumps.MenuItem("Herinneringen", callback=self.wissel_herinneringen)
+            inst_menu.add(self.r_herinner)
             self.menu = [
                 self.r_nu,
                 self.r_fase,
                 self.r_uitleg,
                 self.r_alert,
                 self.r_bed,
+                self.r_camera,
                 None,
+                voel,
                 rumps.MenuItem("Pauzeer 30 minuten", callback=lambda _: dienst.lus.pauzeer(30)),
                 rumps.MenuItem("Pauzeer 2 uur", callback=lambda _: dienst.lus.pauzeer(120)),
                 rumps.MenuItem("Hervat", callback=lambda _: dienst.lus.hervat()),
                 rumps.MenuItem("Ik ben nu uitgerust (opnieuw meten)", callback=lambda _: dienst.lus.herkalibreer()),
                 None,
                 rumps.MenuItem("Dagoverzicht en advies...", callback=self.overzicht),
+                inst_menu,
+                rumps.MenuItem("Hoe werkt het?", callback=self.uitleg),
                 rumps.MenuItem("Stoppen", callback=self.stoppen),
             ]
             self.timer = rumps.Timer(self.ververs, 5)
             self.timer.start()
+            self._welkom_gedaan = False
+
+        def maak_voel(self, k: int):
+            def klik(_):
+                inst = cfg.laad(planner_map())
+                voeg_zelfinschatting_toe(planner_map(), datetime.now(inst.tz), k)
+                rumps.notification("Genoteerd", "", f"KSS {k}: {KSS_OMSCHRIJVING[k]}. Dank je!")
+
+            return klik
 
         def ververs(self, _):
+            if not self._welkom_gedaan:
+                self._welkom_gedaan = True
+                self.welkom()
             s = dienst.status
             if dienst.stop_event.is_set():
                 rumps.quit_application()
                 return
             if s.get("gepauzeerd"):
                 self.title = "⏸"
-                self.r_nu.title = "Gepauzeerd (camera vrij)"
+                toon(self.r_nu, "Gepauzeerd (camera vrij)")
             elif s.get("kss") is not None:
-                stip = NIVEAU_STIP.get(s.get("niveau"), "○")
-                self.title = f"{stip} {s['kss']:.0f}"
+                self.title = NIVEAU_STIP.get(s.get("niveau"), "○")
                 bron = "gemeten" if s.get("bron") == "camera" else "voorspeld"
-                self.r_nu.title = f"Nu: {s.get('niveau')} - KSS {s['kss']:.1f} ({bron})"
+                toon(self.r_nu, f"Nu: {s.get('niveau')} (KSS {s['kss']:.1f}, {bron})")
             else:
                 self.title = "○"
-                self.r_nu.title = s.get("camera_fout") and "Camera niet beschikbaar" or "Nog geen gegevens"
-            self.r_fase.title = f"Fase: {s['fase']} tot {_tijd(s.get('fase_tot'))}" if s.get("fase") else ""
-            self.r_uitleg.title = s.get("fase_uitleg") or ""
+                toon(self.r_nu, "Camera niet beschikbaar" if s.get("camera_fout") else "Nog geen gegevens")
+            toon(self.r_fase, f"Fase: {s['fase']} tot {_tijd(s.get('fase_tot'))}" if s.get("fase") else "")
+            toon(self.r_uitleg, s.get("fase_uitleg") or "")
             at = s.get("alert_tot")
-            self.r_alert.title = f"Alert tot ~{_tijd(at[0])} ({_tijd(at[1])}-{_tijd(at[2])})" if at else ""
-            self.r_bed.title = f"Bedtijd vanavond ~{_tijd(s.get('bedtijd'))}" if s.get("bedtijd") else ""
+            if at:
+                alert = f"Alert tot ~{_tijd(at[0])} (tussen {_tijd(at[1])} en {_tijd(at[2])})"
+            elif s.get("kss") is not None and s["kss"] < 5 and s.get("bedtijd") and not s.get("slaapt_volgens_planning"):
+                alert = f"Alert tot je bedtijd (~{_tijd(s['bedtijd'])})"
+            else:
+                alert = ""
+            toon(self.r_alert, alert)
+            toon(self.r_bed, f"Lichten uit vanavond ~{_tijd(s.get('bedtijd'))}" if s.get("bedtijd") else "")
+            toon(self.r_camera, "Camera-toegang openen..." if s.get("camera_fout") else "")
+            inst = dienst.planner.inst if dienst.planner else None
+            self.r_herinner.state = 1 if (inst is None or inst.herinneringen) else 0
+
+        def welkom(self):
+            vlag = data_map() / "welkom_gedaan"
+            if vlag.exists():
+                return
+            rumps.alert(
+                "Welkom bij Energie",
+                "Het bolletje rechtsboven laat zien hoe alert je bent:\n"
+                "🟢 alert   🟡 neutraal   🟠 slaperig   🔴 zeer slaperig\n\n"
+                "De camera meet hoe lang je ogen dicht zijn en hoe je knippert. Er wordt nooit beeld "
+                "opgeslagen of verstuurd; alleen getallen, op deze Mac.\n\n"
+                "Bril, lenzen of een vieze bril: het past zich binnen een paar minuten vanzelf aan.",
+            )
+            systeemmelding("Werkt dit?", "Als je deze melding ziet, werken de meldingen.", False)
+            if not cfg.laad(planner_map()).slaapbron:
+                self.kies_slaap(None, uitleg=True)
+            if rumps.alert("Agenda", "Wil je je agenda koppelen? Dan weet ik hoe laat je op moet.",
+                           ok="Koppelen", cancel="Later") == 1:
+                self.koppel_agenda(None)
+            try:
+                vlag.write_text("ja", encoding="utf-8")
+            except OSError:
+                pass
+
+        def kies_slaap(self, _, uitleg: bool = False):
+            from energieplanner.bronnen import kies_map_dialoog, zoek_health_auto_export
+
+            gevonden = zoek_health_auto_export()
+            if gevonden and rumps.alert(
+                "Slaapgegevens", f"Ik vond Health Auto Export-gegevens in:\n{gevonden}\n\nDeze gebruiken?",
+                ok="Ja", cancel="Andere map kiezen",
+            ) == 1:
+                kies = gevonden
+            else:
+                if uitleg:
+                    rumps.alert("Slaapgegevens", "Kies de map waarin Health Auto Export je gegevens zet "
+                                "(in Finder: iCloud Drive > Health Auto Export), of de map met export.xml.")
+                kies = kies_map_dialoog("Kies de map met je slaapgegevens")
+            if kies:
+                inst = cfg.laad(planner_map())
+                inst.slaapbron = str(kies)
+                cfg.opslaan(inst, planner_map())
+                rumps.notification("Slaapgegevens", "", f"Ingesteld: {kies}")
+
+        def koppel_agenda(self, _):
+            from energieplanner.agenda import agenda_toegang
+
+            ok = agenda_toegang(vragen=True)
+            if ok:
+                inst = cfg.laad(planner_map())
+                inst.agenda = "mac"
+                cfg.opslaan(inst, planner_map())
+                rumps.alert("Agenda gekoppeld", "Ik gebruik je afspraken om je wektijd te plannen.")
+            elif ok is False:
+                rumps.alert("Geen toegang", "Zet 'Energie' aan bij Systeeminstellingen > Privacy en beveiliging "
+                            "> Agenda's, en kies dan nog eens 'Agenda koppelen'.")
+                subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"])
+            else:
+                rumps.alert("Niet beschikbaar", "Apple Agenda kan op dit systeem niet worden gelezen.")
+
+        def wissel_herinneringen(self, _):
+            inst = cfg.laad(planner_map())
+            inst.herinneringen = not inst.herinneringen
+            cfg.opslaan(inst, planner_map())
+
+        def camera_instellingen(self, _):
+            subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"])
 
         def overzicht(self, _):
-            pad = data_map() / "overzicht.txt"
-            uitvoer = subprocess.run(
-                [sys.executable, "-m", "energieplanner", "vandaag"], capture_output=True, text=True, timeout=120
-            ).stdout
-            uitvoer += "\n\n" + subprocess.run(
-                [sys.executable, "-m", "energieplanner", "advies"], capture_output=True, text=True, timeout=120
-            ).stdout
-            pad.write_text(uitvoer, encoding="utf-8")
-            subprocess.Popen(["open", "-e", str(pad)])
+            def maak():
+                pad = data_map() / "overzicht.txt"
+                tekst = ""
+                for opdracht in ("vandaag", "advies", "planning"):
+                    tekst += subprocess.run(
+                        [sys.executable, "-m", "energieplanner", opdracht],
+                        capture_output=True, text=True, timeout=180,
+                    ).stdout + "\n\n"
+                pad.write_text(tekst, encoding="utf-8")
+                subprocess.Popen(["open", "-a", "TextEdit", str(pad)])
+
+            threading.Thread(target=maak, daemon=True).start()
+
+        def uitleg(self, _):
+            pad = Path(__file__).resolve().parents[2] / "README.md"
+            subprocess.Popen(["open", "-a", "TextEdit", str(pad)] if pad.exists() else ["open", data_map()])
 
         def stoppen(self, _):
             dienst.stop_event.set()
             rumps.quit_application()
 
-    App().run()
+    app = App()
+    _scherm_waarnemer(dienst)
+    try:  # geen 'Python'-icoon in het Dock
+        import AppKit  # type: ignore
+
+        AppKit.NSApplication.sharedApplication().setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)
+    except Exception:
+        pass
+    app.run()
     return True
+
+
+def _scherm_waarnemer(dienst: Dienst) -> None:
+    """Pauzeer de camera als het scherm vergrendeld is of slaapt; hervat daarna."""
+    try:
+        import objc  # type: ignore
+        from AppKit import NSWorkspace  # type: ignore
+        from Foundation import NSDistributedNotificationCenter, NSObject  # type: ignore
+    except ImportError:
+        return
+
+    class Waarnemer(NSObject):
+        def vergrendeld_(self, _):
+            dienst.lus.pauzeer(None, "scherm")
+
+        def ontgrendeld_(self, _):
+            dienst.lus.hervat(alleen_reden="scherm")
+
+    w = Waarnemer.alloc().init()
+    dc = NSDistributedNotificationCenter.defaultCenter()
+    dc.addObserver_selector_name_object_(w, objc.selector(w.vergrendeld_, signature=b"v@:@"), "com.apple.screenIsLocked", None)
+    dc.addObserver_selector_name_object_(w, objc.selector(w.ontgrendeld_, signature=b"v@:@"), "com.apple.screenIsUnlocked", None)
+    wc = NSWorkspace.sharedWorkspace().notificationCenter()
+    wc.addObserver_selector_name_object_(w, "vergrendeld:", "NSWorkspaceScreensDidSleepNotification", None)
+    wc.addObserver_selector_name_object_(w, "ontgrendeld:", "NSWorkspaceScreensDidWakeNotification", None)
+    _scherm_waarnemer.bewaar = w  # type: ignore[attr-defined]  # niet laten opruimen
 
 
 def _log_naar_bestand(map_: Path) -> None:
@@ -224,8 +479,7 @@ def _log_naar_bestand(map_: Path) -> None:
         return
     pad = map_ / "achtergrond.log"
     try:
-        if pad.exists() and pad.stat().st_size > LOG_MAX:
-            pad.unlink()
+        _log_draaien(pad)
         f = open(pad, "a", buffering=1, encoding="utf-8")
         sys.stdout = sys.stderr = f
         print(f"\n--- gestart {datetime.now():%Y-%m-%d %H:%M:%S} ---")
@@ -242,9 +496,12 @@ def start_dienst() -> int:
         print("De dienst draait al. Gebruik 'energie status', 'energie pauze' of 'energie stop'.")
         return 0
     _log_naar_bestand(map_)
+    _vraag_camera_toegang()
     dienst = Dienst(map_)
     dienst_ref["d"] = dienst
-    for sig in (signal.SIGTERM, signal.SIGINT):
+    for sig in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):
+        if sig is None:
+            continue
         try:
             signal.signal(sig, lambda *_: dienst.stop_event.set())
         except (ValueError, OSError):
@@ -275,35 +532,66 @@ def _programma() -> list[str]:
     return [exe, "-m", "vermoeidheidsmonitor.achtergrond"]
 
 
+def _mac_app(app: Path) -> None:
+    """Maakt Energie.app: een klein Mac-programma dat de dienst start.
+
+    Zo vraagt macOS toestemming (camera, agenda) voor 'Energie' in plaats van voor
+    Terminal of Python, en staat het als 'Energie' in de lijsten van Systeeminstellingen.
+    """
+    log = data_map() / "achtergrond-start.log"
+    cmd = " ".join(shlex.quote(c) for c in _programma()) + f" >> {shlex.quote(str(log))} 2>&1"
+    script = f'do shell script "{cmd.replace(chr(92), chr(92) * 2).replace(chr(34), chr(92) + chr(34))}"'
+    if app.exists():
+        subprocess.run(["rm", "-rf", str(app)], check=True)
+    subprocess.run(["osacompile", "-o", str(app), "-e", script], check=True)
+    info = app / "Contents" / "Info.plist"
+    with open(info, "rb") as f:
+        plist = plistlib.load(f)
+    plist.update(
+        {
+            "CFBundleIdentifier": APP_ID,
+            "CFBundleName": "Energie",
+            "LSUIElement": True,  # geen icoon in het Dock
+            "NSCameraUsageDescription": "Energie meet via de camera hoe slaperig je bent. "
+            "Er wordt nooit beeld opgeslagen of verstuurd.",
+            "NSCalendarsFullAccessUsageDescription": "Energie gebruikt je afspraken om je wektijd te plannen.",
+            "NSCalendarsUsageDescription": "Energie gebruikt je afspraken om je wektijd te plannen.",
+        }
+    )
+    with open(info, "wb") as f:
+        plistlib.dump(plist, f)
+    # Na het aanpassen opnieuw (lokaal) ondertekenen, anders klopt de handtekening niet meer.
+    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=False)
+
+
 def autostart(aan: bool) -> int:
     if sys.platform == "darwin":
         app = Path.home() / "Applications" / "Energie.app"
+        agent = Path.home() / "Library" / "LaunchAgents" / f"{APP_ID}.plist"
+        uid = str(os.getuid())
         if aan:
             app.parent.mkdir(parents=True, exist_ok=True)
-            cmd = " ".join(shlex.quote(c) for c in _programma()) + " >/dev/null 2>&1"
-            script = f'do shell script "{cmd.replace(chr(34), chr(92) + chr(34))}"'
-            subprocess.run(["osacompile", "-o", str(app), "-e", script], check=True)
-            # Geen icoon in het Dock: alleen de menubalk.
-            subprocess.run(
-                ["plutil", "-insert", "LSUIElement", "-bool", "true", str(app / "Contents" / "Info.plist")],
-                check=False,
-            )
-            subprocess.run(
-                [
-                    "osascript",
-                    "-e",
-                    'tell application "System Events" to make login item at end with properties '
-                    f'{{path:"{app}", hidden:true}}',
-                ],
-                check=False,
-            )
-            subprocess.Popen(["open", str(app)])
+            data_map().mkdir(parents=True, exist_ok=True)
+            stuur("stop")
+            time.sleep(2)
+            _mac_app(app)
+            agent.parent.mkdir(parents=True, exist_ok=True)
+            with open(agent, "wb") as f:
+                plistlib.dump(
+                    {
+                        "Label": APP_ID,
+                        "ProgramArguments": ["/usr/bin/open", "-g", str(app)],
+                        "RunAtLoad": True,
+                    },
+                    f,
+                )
+            subprocess.run(["launchctl", "bootout", f"gui/{uid}", str(agent)], capture_output=True)
+            subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(agent)], capture_output=True)
+            subprocess.Popen(["open", "-g", str(app)])
             print(f"Autostart aan: {app} start bij het inloggen en draait nu.")
-            print("De eerste keer vraagt macOS om cameratoegang voor 'Energie': klik op Sta toe.")
         else:
-            subprocess.run(
-                ["osascript", "-e", 'tell application "System Events" to delete login item "Energie"'], check=False
-            )
+            subprocess.run(["launchctl", "bootout", f"gui/{uid}", str(agent)], capture_output=True)
+            agent.unlink(missing_ok=True)
             print("Autostart uit. (Energie.app staat nog in ~/Applications; verwijder die gerust.)")
         return 0
     if sys.platform == "win32":
@@ -333,7 +621,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if opdracht in ("status", "pauze", "hervat", "herkalibreer", "stop"):
         antwoord = stuur(" ".join(argv))
         if antwoord is None:
-            print("De dienst draait niet. Start hem met: energie")
+            print("De dienst draait niet. Start hem door Energie te openen (Programma's of Spotlight).")
             return 1
         if opdracht == "status":
             if not antwoord:

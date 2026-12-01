@@ -3,6 +3,10 @@
 Wordt gebruikt door zowel het venster als de achtergronddienst. De lus is
 bestand tegen een camera die even weg is (laptop dicht, ander programma):
 dan wacht hij en probeert het later opnieuw.
+
+Besturing (pauze, hervatten, opnieuw meten) gaat via eenvoudige vlaggen die
+de lus zelf oppakt. Zo kan een klik in het menu nooit blijven hangen op een
+camera die even niet reageert.
 """
 
 from __future__ import annotations
@@ -27,6 +31,10 @@ from .paden import logboek_map, model_pad, profiel_pad
 from .score import kss_uit_score
 
 CAMERA_OPNIEUW_S = 30.0
+RUST_NA_GEEN_GEZICHT_S = 10 * 60  # zo lang niemand in beeld: camera uit
+RUST_CONTROLE_S = 2 * 60  # dan elke 2 minuten kort kijken of je er weer bent
+RUST_KIJK_S = 8.0
+KSS_MONSTER_S = 10.0  # één KSS-waarde per 10 seconden bewaren (zoals het logboek)
 
 
 @dataclass
@@ -45,12 +53,15 @@ class Meetlus:
         max_fps: float = 30.0,
         melder: Optional[Melder] = None,
         opnieuw_kalibreren: bool = False,
+        rusten_als_weg: bool = False,
     ):
         self.map = map_
         self.inst = inst
         self.camera_index = camera
         self.min_interval = 1.0 / max(1.0, max_fps)
+        self.max_fps = max_fps
         self.melder = melder
+        self.rusten_als_weg = rusten_als_weg
         self.ppad = profiel_pad(map_)
         profiel = profiel_mod.Profiel() if opnieuw_kalibreren else profiel_mod.laad(self.ppad)
         self.profiel_geladen = profiel.ear_open is not None
@@ -67,36 +78,57 @@ class Meetlus:
         self._vorige_verwerking = -1e9
         self._vorige_log = self._start
         self._vorige_opslag = self._start
-        self._slot = threading.Lock()
+        self._vorige_kss_monster = -1e9
+        self._basis_dag = datetime.now().date()
+        # Besturing via vlaggen (geen slot: de lus pakt ze zelf op).
         self.gepauzeerd_tot: Optional[float] = None  # monotonic; inf = tot hervatten
+        self.pauze_reden: Optional[str] = None
+        self._herkalibreer_gevraagd = threading.Event()
+        # Rusten als er lang niemand in beeld is.
+        self._laatst_gezicht = time.monotonic()
+        self._rust_tot: Optional[float] = None
+        self._kijk_tot: Optional[float] = None
+        self.rust = False
+
         self.toestand: Optional[Toestand] = None
-        # (wandklok, KSS) van echte metingen, voor de live correctie van de planner
-        self.recente_kss: deque[tuple[datetime, float]] = deque(maxlen=30 * 60 * 2)
+        # (wandklok, KSS) van echte metingen, één per 10 s, voor de live correctie (1 uur).
+        self.recente_kss: deque[tuple[datetime, float]] = deque(maxlen=360)
         self.laatste_melding: Optional[tuple[float, str]] = None
+        # Gemeten beeldsnelheid
+        self._fps_tijden: deque[float] = deque(maxlen=60)
 
     # ------------------------------------------------------------------
     @property
     def gepauzeerd(self) -> bool:
-        return self.gepauzeerd_tot is not None and time.monotonic() < self.gepauzeerd_tot
+        tot = self.gepauzeerd_tot
+        return tot is not None and time.monotonic() < tot
 
-    def pauzeer(self, minuten: Optional[float]) -> None:
-        with self._slot:
-            self.gepauzeerd_tot = float("inf") if minuten is None else time.monotonic() + minuten * 60
-            self._sluit_camera()
+    @property
+    def fps(self) -> Optional[float]:
+        t = list(self._fps_tijden)
+        if len(t) < 10 or t[-1] <= t[0]:
+            return None
+        return (len(t) - 1) / (t[-1] - t[0])
 
-    def hervat(self) -> None:
-        with self._slot:
-            self.gepauzeerd_tot = None
+    def pauzeer(self, minuten: Optional[float], reden: Optional[str] = None) -> None:
+        self.gepauzeerd_tot = float("inf") if minuten is None else time.monotonic() + minuten * 60
+        self.pauze_reden = reden
+
+    def hervat(self, alleen_reden: Optional[str] = None) -> None:
+        """Hervat; met `alleen_reden` alleen als de pauze die reden had (bijv. 'scherm vergrendeld')."""
+        if alleen_reden is not None and self.pauze_reden != alleen_reden:
+            return
+        self.gepauzeerd_tot = None
+        self.pauze_reden = None
 
     def herkalibreer(self) -> None:
-        with self._slot:
-            self.monitor.herkalibreer()
+        self._herkalibreer_gevraagd.set()
 
     def gemeten_kss(self, venster_s: float = 120.0) -> Optional[float]:
         """Gemiddelde gemeten KSS over de laatste 2 minuten, of None."""
         grens = datetime.now().astimezone() - timedelta(seconds=venster_s)
         recent = [k for t, k in list(self.recente_kss) if t >= grens]
-        return sum(recent) / len(recent) if len(recent) >= 30 else None
+        return sum(recent) / len(recent) if len(recent) >= 6 else None
 
     # ------------------------------------------------------------------
     def _open_camera(self) -> bool:
@@ -107,7 +139,7 @@ class Meetlus:
         if time.monotonic() - self._camera_fout_t < CAMERA_OPNIEUW_S:
             return False
         try:
-            self._cap = open_camera(self.camera_index)
+            self._cap = open_camera(self.camera_index, fps=self.max_fps)
             self.camera_fout = None
             return True
         except CameraFout as e:
@@ -127,57 +159,93 @@ class Meetlus:
             self._detector = GezichtsDetector(model_pad())
         return self._detector
 
+    def _rust_beheer(self, nu: float) -> bool:
+        """True = camera nu niet gebruiken (niemand in beeld, we rusten)."""
+        if not self.rusten_als_weg:
+            return False
+        if self._rust_tot is not None:
+            if nu < self._rust_tot:
+                return True
+            # Even kijken of er iemand is.
+            self._rust_tot = None
+            self._kijk_tot = nu + RUST_KIJK_S
+            self._laatst_gezicht = nu - RUST_NA_GEEN_GEZICHT_S + RUST_KIJK_S
+        if nu - self._laatst_gezicht >= RUST_NA_GEEN_GEZICHT_S:
+            self._sluit_camera()
+            self._rust_tot = nu + RUST_CONTROLE_S
+            self.rust = True
+            return True
+        return False
+
     def stap(self) -> Frame:
         """Leest één camerabeeld en verwerkt het (als het tijd is)."""
-        with self._slot:
-            if self.gepauzeerd:
-                self._sluit_camera()
-                return Frame(None, None, self.toestand)
-            if self.gepauzeerd_tot is not None:  # pauze voorbij
-                self.gepauzeerd_tot = None
-            if not self._open_camera():
-                return Frame(None, None, self.toestand)
-            ok, beeld = self._cap.read()
-            if not ok or beeld is None:
-                self._sluit_camera()
-                self._camera_fout_t = time.monotonic() - CAMERA_OPNIEUW_S + 5
-                return Frame(None, None, self.toestand)
+        nu = time.monotonic()
+        if self._herkalibreer_gevraagd.is_set():
+            self._herkalibreer_gevraagd.clear()
+            self.monitor.herkalibreer()
+        if self.gepauzeerd:
+            self._sluit_camera()
+            return Frame(None, None, self.toestand)
+        if self.gepauzeerd_tot is not None:  # pauze voorbij
+            self.hervat()
+        if self._rust_beheer(nu):
+            return Frame(None, None, self.toestand)
+        if not self._open_camera():
+            return Frame(None, None, self.toestand)
+        ok, beeld = self._cap.read()
+        if not ok or beeld is None:
+            self._sluit_camera()
+            self._camera_fout_t = time.monotonic() - CAMERA_OPNIEUW_S + 5
+            return Frame(None, None, self.toestand)
 
-            nu = time.monotonic()
-            punten = None
-            if nu - self._vorige_verwerking >= self.min_interval:
-                self._vorige_verwerking = nu
-                meting, punten = self._detector_klaar().verwerk(beeld, int((nu - self._start) * 1000))
-                t = nu - self._start
-                self.toestand = self.monitor.update(t, meting)
-                if self.toestand.status == METEN and self.toestand.score is not None:
-                    self.recente_kss.append((datetime.now().astimezone(), kss_uit_score(self.toestand.score)))
-                if self.melder is not None:
-                    n = len(self.melder.verstuurd)
-                    self.melder.verwerk(t, self.toestand.niveau, self.toestand.gebeurtenissen)
-                    if len(self.melder.verstuurd) > n:
-                        self.laatste_melding = (nu, self.melder.verstuurd[-1][1])
-                if nu - self._vorige_log >= self.inst.logboek_interval_s:
-                    self._vorige_log = nu
-                    self.logboek.schrijf(self.toestand)
-                if nu - self._vorige_opslag >= self.inst.profiel_opslaan_interval_s:
-                    self._vorige_opslag = nu
-                    self.sla_profiel_op()
-            return Frame(beeld, punten, self.toestand)
+        nu = time.monotonic()
+        punten = None
+        if nu - self._vorige_verwerking >= self.min_interval:
+            self._vorige_verwerking = nu
+            self._fps_tijden.append(nu)
+            meting, punten = self._detector_klaar().verwerk(beeld, int((nu - self._start) * 1000))
+            if meting is not None:
+                self._laatst_gezicht = nu
+                self.rust = False
+            t = nu - self._start
+            self.monitor.fps = self.fps
+            self.toestand = self.monitor.update(t, meting)
+            meet = self.toestand.status == METEN and self.toestand.score is not None
+            if meet and nu - self._vorige_kss_monster >= KSS_MONSTER_S:
+                self._vorige_kss_monster = nu
+                self.recente_kss.append((datetime.now().astimezone(), kss_uit_score(self.toestand.score)))
+            if self.melder is not None:
+                n = len(self.melder.verstuurd)
+                # Alleen melden op basis van een echte, actuele meting (niet als je weg bent).
+                self.melder.verwerk(t, self.toestand.niveau if meet else None, self.toestand.gebeurtenissen)
+                if len(self.melder.verstuurd) > n:
+                    self.laatste_melding = (nu, self.melder.verstuurd[-1][1])
+            if nu - self._vorige_log >= self.inst.logboek_interval_s:
+                self._vorige_log = nu
+                self.logboek.schrijf(self.toestand)
+            if nu - self._vorige_opslag >= self.inst.profiel_opslaan_interval_s:
+                self._vorige_opslag = nu
+                self.sla_profiel_op()
+        return Frame(beeld, punten, self.toestand)
 
     def sla_profiel_op(self) -> None:
         nieuw = self.monitor.nieuw_profiel()
         if nieuw is not None:
             try:
                 profiel_mod.opslaan(self.ppad, nieuw)
+                # De dienst draait wekenlang: begin elke dag een nieuwe 'sessie' met het
+                # opgeslagen profiel als basis, zodat het ook zonder herstart blijft leren.
+                vandaag = datetime.now().date()
+                if vandaag != self._basis_dag:
+                    self._basis_dag = vandaag
+                    self.monitor.nieuwe_basis(nieuw)
             except OSError as e:
                 print(f"Kon profiel niet opslaan: {e}", file=sys.stderr)
 
     def sluit(self) -> None:
-        with self._slot:
-            self.sla_profiel_op()
-            self.logboek.sluit()
-            self._sluit_camera()
-            if self._detector is not None:
-                self._detector.sluit()
-                self._detector = None
+        self.sla_profiel_op()
+        self.logboek.sluit()
+        self._sluit_camera()
+        if self._detector is not None:
+            self._detector.sluit()
+            self._detector = None

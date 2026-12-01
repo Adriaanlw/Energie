@@ -66,11 +66,24 @@ class Monitor:
         self._frequentie_t: Optional[float] = None
         self._frisse_frequenties: list[float] = []
         self._laatste: Optional[Toestand] = None
+        self.fps: Optional[float] = None  # gemeten beelden per seconde (door de meetlus gezet)
 
     # ------------------------------------------------------------------
     @property
     def normale_knipperfrequentie(self) -> float:
         return self.basis_profiel.knipper_per_min or self.inst.standaard_knipper_per_min
+
+    def nieuwe_basis(self, profiel: profiel_mod.Profiel) -> None:
+        """Nieuw opgeslagen profiel wordt de basis; sessiestatistieken beginnen opnieuw."""
+        self.basis_profiel = profiel
+        r = self.referentie
+        r.profiel_ear = profiel.ear_open
+        r.profiel_knipper = profiel.knipper_open
+        r.sessie_ear_waarden.clear()
+        r.sessie_knipper_waarden.clear()
+        r.na_herkalibratie = False
+        self.gezicht_gezien_s = 0.0
+        self._frisse_frequenties.clear()
 
     def herkalibreer(self) -> None:
         """'Ik ben nu uitgerust': begin opnieuw met meten van je open ogen."""
@@ -103,6 +116,12 @@ class Monitor:
         ogen_meetbaar = meting is not None and (
             meting.yaw is None or abs(meting.yaw) <= self.inst.max_hoofddraaiing_graden
         )
+        # Naar beneden kijken (toetsenbord, telefoon) laat de ogen dichter lijken dan ze zijn.
+        # Bij een grote afwijking van je gewone hoofdhouding meten we de ogen even niet.
+        houding = self.knik.houding
+        if ogen_meetbaar and meting.pitch is not None and houding is not None:
+            if abs(meting.pitch - houding) > self.inst.max_hoofdkanteling_graden:
+                ogen_meetbaar = False
 
         sluiting: Optional[float] = None
         if ogen_meetbaar:
@@ -170,9 +189,11 @@ class Monitor:
             return
 
         kpm = self.knipper.per_minuut(t, self.inst.perclos_venster_s, gemeten_s=gemeten)
+        # Knipperduur is bij een lage beeldsnelheid (donker, trage webcam) onbetrouwbaar.
+        betrouwbaar = self.fps is None or self.fps >= self.inst.min_fps_knipperduur
         signalen = Signalen(
             perclos=perclos,
-            gem_knipperduur=self.knipper.gemiddelde_duur(t),
+            gem_knipperduur=self.knipper.gemiddelde_duur(t) if betrouwbaar else None,
             knipper_verhouding=kpm / self.normale_knipperfrequentie,
             geeuwen_5min=self.geeuw.aantal(t),
             knikken_5min=self.knik.aantal(t),

@@ -112,9 +112,13 @@ def test_lange_reis_oost_vervroegen():
     plan = maak_reisplan(klok, TZ, ZoneInfo("Asia/Dubai"), date(2027, 3, 1), date(2027, 3, 20))
     assert plan.strategie == "klok vervroegen"
     assert plan.verschil_u == pytest.approx(3.0)
-    # zoek-licht ligt bij vervroegen NA het temperatuurminimum (na het vermijd-venster)
-    d = plan.dagen[0]
-    assert d.zoek_licht[0] == d.vermijd_licht[1]
+    # Vervroegen: licht vanaf het opstaan (als je wakker bent), gedimd in de avond voor bedtijd.
+    for d in plan.dagen:
+        assert d.zoek_licht[0] >= d.wektijd
+        assert d.vermijd_licht[1] == d.bedtijd
+    # De klok schuift pas na de eerste dag op: dag 1 sta je op je gewone tijd op.
+    assert plan.dagen[0].wektijd.hour == 7
+    assert plan.terugreis is not None and plan.terugreis.strategie == "klok verlaten"
 
 
 def test_ver_oostwaarts_liever_verlaten():
@@ -129,6 +133,19 @@ def test_west_verlaten():
     assert plan.strategie == "klok verlaten"
     assert plan.verschil_u == pytest.approx(-6.0)
     assert plan.dagen[-1].opmerkingen[-1].startswith("Klaar")
+    # Verlaten: licht in de avond voor bedtijd, en de ochtend na het opstaan juist niet.
+    for d in plan.dagen:
+        assert d.zoek_licht[1] == d.bedtijd
+        assert d.vermijd_licht[0] == d.wektijd
+        assert "zonnebril" in " ".join(d.opmerkingen)
+
+
+def test_reis_over_zomertijd_blijft_kloppen():
+    """Een reis waarin thuis de zomertijd ingaat, eindigt op dezelfde lokale tijden."""
+    klok = schat_klokstand(nachten(DAG, 28))
+    a = maak_reisplan(klok, TZ, ZoneInfo("Asia/Tokyo"), date(2027, 3, 26), date(2027, 4, 10))
+    b = maak_reisplan(klok, TZ, ZoneInfo("Asia/Tokyo"), date(2027, 4, 6), date(2027, 4, 21))
+    assert a.dagen[-1].wektijd.hour == b.dagen[-1].wektijd.hour
 
 
 def test_klein_verschil():
@@ -229,22 +246,31 @@ def test_te_weinig_dagen_geen_verbanden():
 
 # --- kalibratie -----------------------------------------------------------------
 def test_kalibratie_vindt_verschoven_klok_terug():
-    """Maak 'metingen' met een model waarvan de klok 1,5 uur later loopt; de kalibratie moet dat vinden."""
+    """Eigen inschattingen van iemand wiens klok 1,5 uur later loopt: de kalibratie moet dat vinden."""
     eps = nachten(DAG, 40)
     waarheid = Kalibratie(fase_correctie_u=1.5)
-    metingen = []
-    for i in range(10):
+    zelf = []
+    for i in range(12):
         d = DAG - timedelta(days=i)
         v = voorspel_dag(eps, d, TZ, kalibratie=waarheid, met_banden=False)
-        t = datetime(d.year, d.month, d.day, 9, tzinfo=TZ)
-        while t.hour < 18:
-            metingen.append((t, v.curve.kss_op(t)))
-            t += timedelta(seconds=10)
-    res = kalibreer(eps, metingen, TZ)
+        for uur in (8, 11, 14, 17, 20, 22):
+            t = datetime(d.year, d.month, d.day, uur, tzinfo=TZ)
+            zelf.append((t, round(v.curve.kss_op(t))))
+    res = kalibreer(eps, [], TZ, zelfinschattingen=zelf)
     assert res.kalibratie is not None
-    # 90 uur meting -> volledig meegewogen
-    assert res.kalibratie.fase_correctie_u == pytest.approx(1.5, abs=0.3)
-    assert res.verklaarde_variantie > 0.9
+    assert res.kalibratie.fase_correctie_u == pytest.approx(1.5, abs=0.5)
+    assert res.verklaarde_variantie > 0.6
+
+
+def test_kalibratie_camera_alleen_alert_trekt_model_niet_alerter():
+    """Lage camerawaarden ('geen tekenen van slaperigheid') zijn een bovengrens, geen exacte KSS."""
+    from energieplanner.kalibratie import _verlies
+
+    pred = np.array([3.0, 4.0, 4.4])
+    cam = np.array([3.0, 3.0, 3.0])  # camera ziet niets
+    leeg = np.array([])
+    assert _verlies(pred, cam, leeg, leeg, 0.0, 1.0) == 0.0  # model onder 4,5: geen straf
+    assert _verlies(np.array([6.0]), np.array([3.0]), leeg, leeg, 0.0, 1.0) > 0
 
 
 def test_kalibratie_te_weinig_gegevens():

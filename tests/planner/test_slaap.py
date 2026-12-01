@@ -29,6 +29,11 @@ APPLE_XML = """<?xml version="1.0" encoding="UTF-8"?>
  <Record type="HKQuantityTypeIdentifierAppleExerciseTime" startDate="2026-11-30 18:00:00 +0100" endDate="2026-11-30 18:30:00 +0100" value="30"/>
  <Record type="HKQuantityTypeIdentifierHeartRate" startDate="2026-11-30 09:00:00 +0100" endDate="2026-11-30 09:00:00 +0100" value="70"/>
  <Record type="HKQuantityTypeIdentifierHeartRate" startDate="2026-11-30 10:00:00 +0100" endDate="2026-11-30 10:00:00 +0100" value="70"/>
+ <Record type="HKQuantityTypeIdentifierHeartRate" startDate="2026-11-30 09:20:00 +0100" endDate="2026-11-30 09:20:00 +0100" value="70"/>
+ <Record type="HKQuantityTypeIdentifierHeartRate" startDate="2026-11-30 09:40:00 +0100" endDate="2026-11-30 09:40:00 +0100" value="70"/>
+ <Record type="HKQuantityTypeIdentifierHeartRate" startDate="2026-11-30 10:20:00 +0100" endDate="2026-11-30 10:20:00 +0100" value="70"/>
+ <Record type="HKQuantityTypeIdentifierHeartRate" startDate="2026-11-30 10:40:00 +0100" endDate="2026-11-30 10:40:00 +0100" value="70"/>
+ <Record type="HKQuantityTypeIdentifierTimeInDaylight" startDate="2026-11-30 12:00:00 +0100" endDate="2026-11-30 12:10:00 +0100" value="10"/>
 </HealthData>
 """
 
@@ -50,7 +55,7 @@ def test_apple_export(tmp_path):
     # Nacht 2: alleen "in bed" van de iPhone: die tijden worden gebruikt.
     assert eps[1].start == datetime(2026, 11, 30, 22, 50, tzinfo=TZ)
     totalen = laad_dagtotalen(pad, TZ)
-    assert totalen["daglicht"][date(2026, 11, 30)] == 35
+    assert totalen["daglicht"][date(2026, 11, 30)] == 35  # dubbele record (overlappende export) telt 1x
     assert totalen["sport"][date(2026, 11, 30)] == 30
     assert totalen["draaguren"][date(2026, 11, 30)] == 2
 

@@ -7,6 +7,7 @@ die vanzelf start en alleen in de menubalk zichtbaar is.
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
 import time
 from datetime import date
@@ -73,10 +74,14 @@ def draai(args: argparse.Namespace) -> int:
     from .camera import CameraFout, open_camera
 
     # Draait de achtergronddienst? Die heeft de camera: pauzeer hem zolang dit venster open is.
-    gepauzeerde_dienst = stuur("pauze") is not None
+    # Steeds 2 minuten, telkens verlengd: valt dit venster onverwacht weg, dan gaat de dienst
+    # vanzelf weer verder.
+    gepauzeerde_dienst = stuur(PAUZE_OPDRACHT) is not None
     if gepauzeerde_dienst:
         print("De achtergronddienst is gepauzeerd zolang dit venster open is.")
         time.sleep(1.0)
+    if hasattr(signal, "SIGHUP"):  # Terminal-venster dicht: netjes afsluiten
+        signal.signal(signal.SIGHUP, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
 
     # Vooraf controleren of de camera werkt, zodat de fout duidelijk is.
     try:
@@ -84,7 +89,7 @@ def draai(args: argparse.Namespace) -> int:
     except CameraFout as fout:
         print(f"\nFOUT: {fout}", file=sys.stderr)
         if gepauzeerde_dienst:
-            stuur("hervat")
+            stuur("hervat venster")
         return 2
 
     lus = maak_meetlus(args)
@@ -97,14 +102,33 @@ def draai(args: argparse.Namespace) -> int:
     finally:
         lus.sluit()
         if gepauzeerde_dienst:
-            stuur("hervat")
+            stuur("hervat venster")
         print("\nGestopt. Bekijk je dag met: vermoeidheidsmonitor --rapport")
+
+
+PAUZE_OPDRACHT = "pauze 2 venster"
+
+
+class _Verlenger:
+    """Verlengt elke minuut de pauze van de achtergronddienst."""
+
+    def __init__(self):
+        self.vorige = time.monotonic()
+
+    def tik(self) -> None:
+        if time.monotonic() - self.vorige >= 60:
+            self.vorige = time.monotonic()
+            from .besturing import stuur
+
+            stuur(PAUZE_OPDRACHT, timeout=1.0)
 
 
 def _zonder_venster(lus) -> int:
     print("Draait zonder venster. Stoppen met Ctrl+C.")
     vorige = time.monotonic()
+    verlenger = _Verlenger()
     while True:
+        verlenger.tik()
         frame = lus.stap()
         if frame.beeld is None:
             time.sleep(0.5)
@@ -123,7 +147,9 @@ def _met_venster(lus, toon_video: bool) -> int:
     melding: Optional[str] = None
     melding_tot = 0.0
     laatste_beeld = None
+    verlenger = _Verlenger()
     while True:
+        verlenger.tik()
         frame = lus.stap()
         if frame.beeld is not None:
             laatste_beeld = frame.beeld

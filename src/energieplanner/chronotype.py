@@ -14,8 +14,9 @@ wordt eruit gerekend:
     MSFsc = MSF - (SDf - SDgem) / 2      (alleen als SDf > SDw)
 
 MSFsc is een doorlopende maat (een tijd). Voor een indeling in groepen
-gebruikt de literatuur vaak drie categorieën:
-vroeg (tot 4:00), intermediair (4:00-5:00) en laat (vanaf 5:00).
+gebruiken sommige studies drie categorieën: vroeg (tot 4:00), intermediair
+(4:00-5:00) en laat (vanaf 5:00). Dat is geen vaste standaard: de grenzen
+hangen af van de populatie, en MSFsc hangt sterk af van leeftijd.
 Daarnaast staat hier een fijnere indeling in vijf groepen. Die gebruikt de
 grenzen 4:00 en 5:00 plus twee eigen extra grenzen (3:00 en 6:00). De vijf
 namen lijken op die van de Horne-Östberg-vragenlijst (MEQ), maar dit is geen
@@ -38,7 +39,7 @@ from datetime import date
 from statistics import mean, pstdev
 from typing import Optional
 
-from .slaap import Episode, hoofdslaap_per_dag, uren_na_middernacht
+from .slaap import Episode, hoofdslaap_per_dag, midslaap_uren
 
 MAX_VERVROEGING_PER_DAG = 1.0
 MAX_VERLATING_PER_DAG = 1.5
@@ -52,7 +53,7 @@ def tijd_tekst(uren: float) -> str:
 
 
 def _midslaap(e: Episode) -> float:
-    return uren_na_middernacht(e.start) + e.duur_u / 2
+    return midslaap_uren(e)
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ class Chronotype:
     sociale_jetlag: Optional[float]
     vrije_nachten: int
     werknachten: int
+    sd_gemiddeld: float = 0.0  # gemiddelde slaapduur over de week (MCTQ: SDweek)
 
     @property
     def categorie_3(self) -> str:
@@ -136,6 +138,7 @@ def bepaal_chronotype(
         sociale_jetlag=abs(msf - msw) if msw is not None else None,
         vrije_nachten=len(vrij),
         werknachten=len(werk),
+        sd_gemiddeld=((7 - n_vrij_per_week) * sdw + n_vrij_per_week * sdf) / 7 if sdw is not None else sdf,
     )
 
 

@@ -3,7 +3,8 @@
 Idee
 ----
 * Zonder verplichtingen is het doel je natuurlijke wektijd: het midden van je
-  slaap volgens je chronotype (MSFsc) plus de helft van je slaapbehoefte.
+  slaap volgens je chronotype (MSFsc) plus de helft van je slaapbehoefte
+  (die we schatten met het weekgemiddelde, zodat beide gecorrigeerd zijn).
 * Heb je ergens vroeg een verplichting, dan moet je die dag uiterlijk om
   (begin - voorbereidingstijd) op.
 * Je klok kan per dag maar beperkt verschuiven. Daarom plant de planner

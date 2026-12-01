@@ -19,8 +19,8 @@ meest gebruikte gevalideerde schaal voor slaperigheid:
 | Niveau | Score | Betekenis |
 |---|---|---|
 | **Alert** | 0–35 (KSS ≤ 5,5) | Niets aan de hand |
-| **Slaperig** | 35–60 (KSS 5,5–7) | Eerste duidelijke signalen |
-| **Zeer slaperig** | 60–100 (KSS ≥ 7) | Melding om pauze te nemen (hooguit eens per 20 minuten). Vanaf KSS 7 nemen reactietijd en concentratie aantoonbaar af. |
+| **Slaperig** | 35–50 (KSS 5,5–6,5) | Eerste duidelijke signalen |
+| **Zeer slaperig** | 50–100 (KSS ≥ 6,5) | Melding om pauze te nemen (hooguit eens per 20 minuten). Vanaf KSS 7 nemen reactietijd en concentratie aantoonbaar af. |
 
 De camera meet *slaperigheid* (de neiging om in slaap te vallen), niet algemene vermoeidheid
 of spierpijn.

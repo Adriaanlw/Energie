@@ -47,9 +47,9 @@ def test_dagvorm_piek_dip_tweede_piek():
     v = voorspel_dag(nachten(DAG, 28), DAG, TZ)
     assert v.piek and v.dip and v.tweede_piek
     assert v.piek < v.dip < v.tweede_piek
-    assert 9 <= v.piek.hour <= 12
+    assert 10 <= v.piek.hour <= 12
     assert 13 <= v.dip.hour <= 15
-    assert 17 <= v.tweede_piek.hour <= 20
+    assert 16 <= v.tweede_piek.hour <= 20
 
 
 def test_avondmens_schuift_alles_later():
@@ -67,7 +67,7 @@ def test_fasen_sluiten_aan_en_dekken_de_dag():
         assert a.van < a.tot
     namen = [f.naam for f in v.fasen]
     assert namen[0] == "slaapinertie"
-    assert "ochtendpiek" in namen and "middagdip" in namen and "wake maintenance zone" in namen
+    assert "ochtendpiek" in namen and "middagdip" in namen and "tweede wind" in namen
 
 
 def test_hoe_lang_nog_met_bandbreedte():
@@ -83,10 +83,12 @@ def test_hoe_lang_nog_met_bandbreedte():
 def test_live_correctie_vervroegt_slaperigheid():
     v = voorspel_dag(nachten(DAG, 28), DAG, TZ)
     zonder = analyse_nu(v, _t(DAG, 15))
-    met = analyse_nu(v, _t(DAG, 15), live_correctie=1.5)
-    assert met.kss > zonder.kss
-    if zonder.slaperig_vanaf and met.slaperig_vanaf:
-        assert met.slaperig_vanaf[0] <= zonder.slaperig_vanaf[0]
+    met = analyse_nu(v, _t(DAG, 15), live_correctie=3.0)
+    assert met.kss == pytest.approx(zonder.kss + 3.0, abs=0.01)
+    # Zonder correctie blijf je tot de avond alert; met +3 KSS ben je nu al niet meer alert.
+    assert zonder.alert_tot is None or zonder.alert_tot[0] > _t(DAG, 18)
+    assert met.alert_tot is not None
+    assert met.alert_tot[0] <= _t(DAG, 16)
 
 
 def test_onregelmatig_ritme_klok_volgt_maar_gedeeltelijk():
@@ -123,6 +125,7 @@ def test_kalibratie_wordt_toegepast():
 
 def test_kss_niveaus():
     assert kss_niveau(3) == "alert"
-    assert kss_niveau(5) == "redelijk alert"
-    assert kss_niveau(6.5) == "slaperig"
-    assert kss_niveau(8) == "zeer slaperig"
+    assert kss_niveau(4) == "alert"
+    assert kss_niveau(5) == "neutraal"
+    assert kss_niveau(6) == "slaperig"
+    assert kss_niveau(7) == "zeer slaperig"

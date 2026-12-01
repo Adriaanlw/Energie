@@ -22,6 +22,7 @@ KOLOMMEN = [
     "geeuwen_5min",
     "knikken_5min",
     "lang_dicht_5min",
+    "iso",  # tijd met tijdzone (eenduidig, ook in de nacht van de wintertijd)
 ]
 
 
@@ -48,7 +49,7 @@ class Logboek:
         self._datum = datum
 
     def schrijf(self, toestand: Toestand, nu: Optional[datetime] = None) -> None:
-        nu = nu or datetime.now()
+        nu = nu or datetime.now().astimezone()
         datum = nu.strftime("%Y-%m-%d")
         if datum != self._datum:
             self._open(datum)
@@ -66,6 +67,7 @@ class Logboek:
                 "" if s is None else s.geeuwen_5min,
                 "" if s is None else s.knikken_5min,
                 "" if s is None else s.lang_dicht_5min,
+                nu.isoformat(timespec="seconds") if nu.tzinfo else "",
             ]
         )
         self._bestand.flush()

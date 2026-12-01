@@ -37,8 +37,9 @@ class Dagvoorspelling:
     dip: Optional[datetime]
     tweede_piek: Optional[datetime]
     wmz: tuple[datetime, datetime]
-    banden: dict[float, list[Optional[datetime]]] = field(default_factory=dict)
+    band_curves: list[Curve] = field(default_factory=list)  # klok sigma eerder / later
     wektijd_geschat: bool = False
+    inertie_eind: Optional[datetime] = None
 
     def fase_op(self, t: datetime) -> Optional[Fase]:
         for f in self.fasen:
@@ -55,7 +56,7 @@ UITLEG = {
     "middagdip": "Natuurlijke dip. Routinewerk, overleg, wandelen, of een dutje als je wilt (10-20 min of ~90 min, uiterlijk 8 uur voor bedtijd).",
     "herstel": "Alertheid komt weer op.",
     "tweede piek": "Tweede goede periode, vaak prettig voor creatief of sociaal werk.",
-    "wake maintenance zone": "Je klok duwt je juist wakker te blijven: in slaap vallen lukt nu slecht. Ga niet te vroeg naar bed.",
+    "tweede wind": "Je 'tweede wind': je klok houdt je juist wakker, dus in slaap vallen lukt nu slecht. Ga niet te vroeg naar bed.",
     "avond": "Melatonine stijgt, slaapdruk wint. Licht dimmen, afbouwen.",
     "slaaptijd": "Je biologische nacht.",
 }
@@ -78,11 +79,28 @@ def _extremen(waarden: np.ndarray, soort: str) -> list[int]:
     return [i + 1 for i in np.where(wissel > 0)[0]]
 
 
-def _kruising(curve: Curve, van: datetime, tot: datetime, drempel: float) -> Optional[datetime]:
-    """Eerste moment na `van` waarop de KSS boven `drempel` komt (en blijft tot eind)."""
+BLIJF_STAPPEN = 6  # 30 minuten: een kort dipje boven de drempel telt niet
+
+
+def _kruising(
+    curve: Curve, van: datetime, tot: datetime, drempel: float, correctie=None
+) -> Optional[datetime]:
+    """Eerste moment na `van` waarop de KSS boven `drempel` komt en daar minstens 30 min blijft.
+
+    `correctie(uren_na_van)` telt eventueel een (uitdovende) live correctie op.
+    """
     i0, i1 = curve.index(van), curve.index(tot)
+    t0 = van.timestamp()
+
+    def k(i: int) -> float:
+        extra = correctie((curve.tijden[i].timestamp() - t0) / 3600) if correctie else 0.0
+        return curve.kss[i] + extra
+
     for i in range(i0, i1 + 1):
-        if curve.kss[i] >= drempel and curve.wakker[i]:
+        if not curve.wakker[i] or k(i) < drempel:
+            continue
+        eind = min(i1, i + BLIJF_STAPPEN)
+        if all(k(j) >= drempel for j in range(i, eind + 1)):
             return curve.tijden[i]
     return None
 
@@ -164,7 +182,10 @@ def voorspel_dag(
     piek = maxima[0] if maxima else None
     dip = next((m for m in minima if piek and m > piek), None)
     tweede = next((m for m in maxima if dip and m > dip), None)
-    wmz = (bedtijd - timedelta(hours=3), bedtijd - timedelta(hours=1))
+    # De wake maintenance zone hoort bij je klok (1-3 uur voor je GEWONE inslaaptijd),
+    # niet bij een geplande of afwijkende bedtijd (Strogatz 1987; Lavie 1986).
+    klok_bed = _lokale_tijd(dag + timedelta(days=1), klok.inslapen + correctie, tz)
+    wmz = (klok_bed - timedelta(hours=3), klok_bed - timedelta(hours=1))
 
     # --- Fasen ---
     grenzen: list[tuple[str, datetime, datetime]] = [("slaapinertie", wakker, inertie_eind)]
@@ -181,7 +202,7 @@ def voorspel_dag(
             grenzen.append(("herstel", dip + PIEK_MARGE, wmz[0]))
     elif piek:
         grenzen.append(("na de piek", piek + PIEK_MARGE, wmz[0]))
-    grenzen.append(("wake maintenance zone", wmz[0], wmz[1]))
+    grenzen.append(("tweede wind", wmz[0], min(wmz[1], bedtijd)))
     grenzen.append(("avond", wmz[1], bedtijd))
     grenzen.append(("slaaptijd", bedtijd, tot))
 
@@ -208,10 +229,8 @@ def voorspel_dag(
         wmz=wmz,
         wektijd_geschat=geschat,
     )
-    voorspelling.banden = {
-        drempel: [_kruising(c, inertie_eind, bedtijd, drempel) for c in [curve] + banden_curves]
-        for drempel in (5.0, 7.0)
-    }
+    voorspelling.band_curves = banden_curves
+    voorspelling.inertie_eind = inertie_eind
     return voorspelling
 
 
@@ -227,12 +246,15 @@ class Nu:
     correctie: float = 0.0  # live correctie uit de camera (KSS-punten)
 
 
-def _band(curves_tijden: list[Optional[datetime]], na: datetime) -> Optional[tuple[datetime, datetime, datetime]]:
+def _band(
+    curves_tijden: list[Optional[datetime]], na: datetime, bedtijd: datetime
+) -> Optional[tuple[datetime, datetime, datetime]]:
+    """(verwacht, vroegst, laatst). Een band die de drempel niet haalt, telt als 'pas na bedtijd'."""
     verwacht = curves_tijden[0]
     if verwacht is None or verwacht < na:
         return None
-    rest = [t for t in curves_tijden if t is not None and t >= na] or [verwacht]
-    return verwacht, min(rest + [verwacht]), max(rest + [verwacht])
+    rest = [max(t, na) if t is not None else bedtijd for t in curves_tijden]
+    return verwacht, min(rest), max(rest)
 
 
 def analyse_nu(v: Dagvoorspelling, nu: datetime, live_correctie: float = 0.0) -> Nu:
@@ -242,31 +264,33 @@ def analyse_nu(v: Dagvoorspelling, nu: datetime, live_correctie: float = 0.0) ->
     resterend = fase.tot - nu if fase else None
 
     if live_correctie:
-        # Met correctie opnieuw zoeken in de hoofdcurve; band schuift evenveel mee.
+        # Live-afwijking dooft in ~2 uur uit; daarna geldt weer het model.
+        def uitdovend(uren: float) -> float:
+            return live_correctie * float(np.exp(-uren / 2.0))
+
         def kruis(drempel):
-            basis = _kruising_met_correctie(v.curve, nu, v.bedtijd, drempel, live_correctie)
+            basis = _kruising(v.curve, nu, v.bedtijd, drempel, uitdovend)
             if basis is None:
                 return None
             breedte = timedelta(hours=v.klok.onzekerheid_u)
-            return basis, basis - breedte, basis + breedte
+            return basis, max(nu, basis - breedte), min(v.bedtijd, basis + breedte)
 
         alert_tot, slaperig = kruis(5.0), kruis(7.0)
     else:
-        alert_tot = _band(v.banden.get(5.0, [None]), nu)
-        slaperig = _band(v.banden.get(7.0, [None]), nu)
+        vanaf = max(nu, v.inertie_eind or nu)
+
+        def band(drempel):
+            tijden = [_kruising(c, vanaf, v.bedtijd, drempel) for c in [v.curve] + v.band_curves]
+            return _band(tijden, nu, v.bedtijd)
+
+        alert_tot, slaperig = band(5.0), band(7.0)
 
     return Nu(nu, kss, kss_niveau(kss), fase, resterend, alert_tot, slaperig, live_correctie)
 
 
-def _kruising_met_correctie(curve: Curve, van: datetime, tot: datetime, drempel: float, corr: float):
-    i0, i1 = curve.index(van), curve.index(tot)
-    for i in range(i0, i1 + 1):
-        # Live-afwijking dooft in ~2 uur uit: daarna geldt weer het model.
-        uren = (curve.tijden[i] - van).total_seconds() / 3600
-        k = curve.kss[i] + corr * np.exp(-uren / 2.0)
-        if k >= drempel and curve.wakker[i]:
-            return curve.tijden[i]
-    return None
+def actieve_dag(nu: datetime, wakker_vandaag: datetime) -> date:
+    """Welke dag 'nu' is: voor je wektijd van vandaag hoort het nog bij gisteren (na middernacht op)."""
+    return nu.date() if nu >= wakker_vandaag else nu.date() - timedelta(days=1)
 
 
 __all__ = ["Dagvoorspelling", "Fase", "Nu", "analyse_nu", "voorspel_dag", "STAP"]

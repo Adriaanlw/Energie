@@ -41,11 +41,15 @@ def dagadvies(
     inslaaptijd_min: int = 15,
     wektijd_u: Optional[float] = None,
     dip: Optional[datetime] = None,
+    bedtijd: Optional[datetime] = None,
 ) -> list[Advies]:
-    """Advies voor dag `d` (vanaf het opstaan tot het slapengaan)."""
+    """Advies voor dag `d` (vanaf het opstaan tot het slapengaan).
+
+    `bedtijd` = geplande lichten-uit (uit het wekplan voor morgen); anders wektijd + 24 u - slaapbehoefte.
+    """
     wek_u = klok.wakker if wektijd_u is None else wektijd_u
     wek = _t(d, wek_u, tz)
-    in_bed = wek + timedelta(days=1) - timedelta(hours=slaapbehoefte_u, minutes=inslaaptijd_min)
+    in_bed = bedtijd or wek + timedelta(days=1) - timedelta(hours=slaapbehoefte_u, minutes=inslaaptijd_min)
     lichten_uit = in_bed
     z = zon(d, breedte, lengte, tz)
     uit: list[Advies] = []
@@ -70,7 +74,7 @@ def dagadvies(
                 f"De zon komt pas om {op} op. Zet binnen een uur na het opstaan 20-30 minuten "
                 "een daglichtlamp van 10.000 lux aan, op 30-50 cm, schuin voor je (niet recht in kijken). "
                 "Ga daarna, zodra het licht is, nog even naar buiten.",
-                ZEKER,
+                ZEKER + " (ochtendlicht) / " + REDELIJK + " (daglichtlamp bij gezonde mensen)",
             )
         )
     else:
@@ -80,8 +84,9 @@ def dagadvies(
                 "Ochtendlicht",
                 "Ga binnen een uur na het opstaan naar buiten: ongeveer 10 minuten bij zon, "
                 "15-20 minuten bij bewolking, 30 minuten of meer bij zware bewolking. "
-                "Door een raam heen werkt veel minder goed. Geen zonnebril als het kan.",
-                ZEKER,
+                "Door een raam heen werkt veel minder goed. Geen zonnebril als het kan. "
+                "(De minuten zijn Hubermans vuistregels; het principe zelf is goed onderzocht.)",
+                ZEKER + " (ochtendlicht) / " + ZWAK + " (precieze minuten)",
             )
         )
 
@@ -92,7 +97,8 @@ def dagadvies(
             "Huberman raadt aan je eerste koffie 90-120 minuten na het opstaan te nemen. "
             "Dat het de middagdip voorkomt, is niet goed onderzocht; probeer het gerust. "
             f"Wél goed onderzocht: na {(in_bed - timedelta(hours=8)):%H:%M} (8 uur voor bedtijd) "
-            "geen cafeïne meer, want zelfs 6 uur voor bedtijd kost het nog meetbaar slaap.",
+            "geen cafeïne meer (Drake 2013). Dat geldt voor ongeveer één kop koffie (~100 mg); bij een "
+            "dubbele espresso of energiedrank (~200 mg) liever 12 uur van tevoren stoppen (Gardiner 2023).",
             ZWAK + " (moment van eerste koffie) / " + ZEKER + " (stoptijd)",
         )
     )
@@ -134,9 +140,10 @@ def dagadvies(
 
     uit.append(
         Advies(
-            in_bed - timedelta(hours=3),
+            in_bed - timedelta(hours=2),
             "Sport",
-            "Zware training liefst niet in de laatste 2-3 uur voor bedtijd. Rustig bewegen mag.",
+            "Sporten in de avond is meestal geen probleem voor je slaap; alleen zware training die minder "
+            "dan een uur voor bedtijd eindigt, kan het inslapen vertragen (Stutz 2019). Liefst 2 uur ervoor klaar.",
             REDELIJK,
         )
     )
@@ -148,8 +155,9 @@ def dagadvies(
             "Licht dimmen",
             "Dim vanaf nu het licht: lage, warme lampen, geen fel plafondlicht. Je melatonine "
             "begint nu te stijgen (dim-light melatonin onset) en fel licht remt die en verschuift "
-            "je klok later. Scherm op warme kleuren en zachter. Tussen 23:00 en 04:00 fel licht "
-            "helemaal vermijden.",
+            "je klok later. Scherm op warme kleuren en zachter. Tot je biologische ochtend "
+            f"(ongeveer {_t(d + timedelta(days=1), klok.midslaap + 3.0, tz):%H:%M}) geen fel licht, ook niet "
+            "als je 's nachts even opstaat (gebruik een zwak nachtlampje).",
             ZEKER + " (licht remt melatonine) / " + REDELIJK + " (effect van schermen is klein)",
         )
     )
@@ -158,11 +166,11 @@ def dagadvies(
         Advies(
             in_bed,
             "Naar bed",
-            f"Lichten uit om {lichten_uit:%H:%M}: {slaapbehoefte_u:.1f} uur slaap + "
-            f"{inslaaptijd_min} minuten om in slaap te vallen. Slaapkamer koel (~18 °C), donker en stil. "
-            "Ga niet véél eerder dan normaal naar bed: 1-3 uur voor je gewone bedtijd zit je in de "
-            "'wake maintenance zone' en val je moeilijk in slaap.",
-            ZEKER,
+            f"Lichten uit om {lichten_uit:%H:%M} ({slaapbehoefte_u:.1f} uur slaap + "
+            f"{inslaaptijd_min} minuten om in slaap te vallen, tot je wektijd van morgen). Ga niet véél eerder dan normaal naar bed: "
+            "1-3 uur voor je gewone bedtijd houdt je klok je juist wakker en val je moeilijk in slaap. "
+            "Slaapkamer koel (~18 °C), donker en stil.",
+            ZEKER + " (vaste tijden, tweede wind) / " + REDELIJK + " (temperatuur)",
         )
     )
     return sorted(uit, key=lambda a: a.tijd or wek)
@@ -179,23 +187,34 @@ def scenario_later_naar_bed(klok: KlokStand, uren_later: float) -> list[str]:
         "Morgen: als je het nodig hebt een dutje (10-20 min, of ~90 min), uiterlijk 8 uur voor bedtijd. Cafeïne op de gewone tijden, "
         "niet extra laat.",
         "Laat vanavond geen fel licht meer na je gewone bedtijd; dim waar het kan.",
-        "Morgenavond weer op de gewone tijd naar bed, niet véél eerder (wake maintenance zone).",
+        "Morgenavond weer op de gewone tijd naar bed, niet véél eerder (je klok houdt je dan nog wakker).",
     ]
 
 
 def scenario_eerder_op(klok: KlokStand, uren_eerder: float, dagen: int = 1) -> list[str]:
     nieuw_wek = klok.wakker - uren_eerder
-    regels = [
-        f"Je moet om {tijd_tekst(nieuw_wek)} op in plaats van {tijd_tekst(klok.wakker)}.",
-        "Direct na het opstaan fel licht: daglichtlamp 20-30 minuten, of naar buiten zodra het licht is. "
-        "Dit is het belangrijkste.",
+    temp_min = klok.midslaap + 2.0  # dieptepunt van je lichaamstemperatuur
+    regels = [f"Je moet om {tijd_tekst(nieuw_wek)} op in plaats van {tijd_tekst(klok.wakker)}."]
+    if nieuw_wek < temp_min:
+        regels.append(
+            f"Je staat op vóór je biologische ochtend (~{tijd_tekst(temp_min)}). Licht direct bij het opstaan "
+            "helpt je wakker te worden, maar verschuift je klok dan juist later. Gebruik daarom tot "
+            f"{tijd_tekst(temp_min)} gewoon normaal licht, en zet de daglichtlamp (of ga naar buiten) pas daarna, "
+            "20-30 minuten."
+        )
+    else:
+        regels.append(
+            "Direct na het opstaan fel licht: daglichtlamp 20-30 minuten, of naar buiten zodra het licht is. "
+            "Dit is het belangrijkste."
+        )
+    regels.append(
         "Je zult de eerste uren minder scherp zijn (je klok zit nog in de nacht): plan het lastigste werk "
-        "niet in het eerste uur.",
-    ]
+        "niet in het eerste uur."
+    )
     if dagen <= 1:
         regels.append(
             "De avond ervoor hooguit een uur eerder naar bed; veel eerder lukt meestal niet "
-            f"(wake maintenance zone). Dus ongeveer {tijd_tekst(klok.inslapen - min(1.0, uren_eerder))}."
+            f"(je klok houdt je dan nog wakker). Dus ongeveer {tijd_tekst(klok.inslapen - min(1.0, uren_eerder))}."
         )
     else:
         per_dag = min(1.0, uren_eerder / max(1, dagen - 1))

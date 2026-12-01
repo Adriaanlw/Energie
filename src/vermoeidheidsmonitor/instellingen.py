@@ -30,6 +30,8 @@ class Instellingen:
     # randpunten van de ogen), de EAR is preciezer zonder bril. 0,7 werkt voor beide.
     gewicht_knippermaat: float = 0.7
     max_hoofddraaiing_graden: float = 35.0  # daarboven is de oogmeting onbetrouwbaar
+    max_hoofdkanteling_graden: float = 20.0  # t.o.v. je gewone houding (bijv. omlaag kijken)
+    min_fps_knipperduur: float = 20.0
 
     # --- Knipperen ---
     dicht_drempel: float = 0.5  # sluiting waarboven het oog "dicht" is
@@ -58,9 +60,11 @@ class Instellingen:
     gevoeligheid: float = 1.0
     score_tijdconstante_s: float = 20.0
     grens_licht: float = 35.0
-    grens_moe: float = 60.0
+    grens_moe: float = 50.0  # ~KSS 6,5
     hysterese: float = 5.0
-    standaard_knipper_per_min: float = 17.0
+    # Achter een scherm knipper je veel minder dan in rust (~5-10/min; Patel 1991,
+    # Tsubota 1993). Wordt per persoon geleerd uit minuten waarin je alert bent.
+    standaard_knipper_per_min: float = 10.0
 
     # --- Meldingen ---
     melding_moe_pauze_s: float = 20 * 60

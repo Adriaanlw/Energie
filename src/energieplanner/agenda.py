@@ -58,28 +58,42 @@ def lees_ics(tekst: str, tz: tzinfo, van: date, tot: date, negeer: Iterable[str]
 
 def laad_ics(bron: str, tz: tzinfo, van: date, tot: date, negeer: Iterable[str] = ()) -> list[Verplichting]:
     if re.match(r"^(https?|webcal)://", bron):
+        import ssl
+
+        try:  # python.org-Python op de Mac heeft zonder certifi geen certificaten
+            import certifi
+
+            context = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            context = ssl.create_default_context()
         url = re.sub(r"^webcal://", "https://", bron)
-        with urllib.request.urlopen(url, timeout=20) as r:  # noqa: S310 - door gebruiker ingesteld
+        with urllib.request.urlopen(url, timeout=20, context=context) as r:  # noqa: S310 - door gebruiker ingesteld
             tekst = r.read().decode("utf-8", "replace")
     else:
         tekst = Path(bron).expanduser().read_text(encoding="utf-8", errors="replace")
     return lees_ics(tekst, tz, van, tot, negeer)
 
 
-def laad_mac_agenda(
-    tz: tzinfo, van: date, tot: date, kalenders: Iterable[str] = (), negeer: Iterable[str] = ()
-) -> list[Verplichting]:
-    """Leest Apple Agenda via EventKit (alleen macOS). Lege lijst als het niet kan."""
+def agenda_toegang(vragen: bool = False, wacht_s: float = 60) -> Optional[bool]:
+    """True/False = wel/geen toegang tot Apple Agenda; None = kan niet (geen Mac/pyobjc).
+
+    Met `vragen=True` toont macOS (één keer) de toestemmingsvraag. Roep dat aan vanuit
+    het menu (hoofdthread), niet stilletjes op de achtergrond.
+    """
     if sys.platform != "darwin":
-        return []
+        return None
     try:
         import threading
 
         import EventKit  # type: ignore
-        from Foundation import NSDate  # type: ignore
     except ImportError:
-        return []
-
+        return None
+    status = EventKit.EKEventStore.authorizationStatusForEntityType_(EventKit.EKEntityTypeEvent)
+    # 3 = toegestaan (oud), 4 = volledige toegang (macOS 14+); 2 = geweigerd, 1 = beperkt
+    if status in (3, 4):
+        return True
+    if status in (1, 2) or not vragen:
+        return False
     store = EventKit.EKEventStore.alloc().init()
     klaar = threading.Event()
     toegang = {"ok": False}
@@ -92,9 +106,21 @@ def laad_mac_agenda(
         store.requestFullAccessToEventsWithCompletion_(antwoord)
     else:
         store.requestAccessToEntityType_completion_(EventKit.EKEntityTypeEvent, antwoord)
-    klaar.wait(60)
-    if not toegang["ok"]:
-        return []
+    klaar.wait(wacht_s)
+    return toegang["ok"]
+
+
+def laad_mac_agenda(
+    tz: tzinfo, van: date, tot: date, kalenders: Iterable[str] = (), negeer: Iterable[str] = ()
+) -> list[Verplichting]:
+    """Leest Apple Agenda via EventKit (alleen macOS). Vraagt zelf geen toestemming:
+    dat gebeurt via het menu 'Agenda koppelen'. Zonder toegang: lege lijst."""
+    if agenda_toegang(vragen=False) is not True:
+        raise RuntimeError("geen toegang tot Apple Agenda (kies 'Agenda koppelen' in het menu)")
+    import EventKit  # type: ignore
+    from Foundation import NSDate  # type: ignore
+
+    store = EventKit.EKEventStore.alloc().init()
 
     gekozen = None
     namen = set(kalenders)
@@ -111,6 +137,8 @@ def laad_mac_agenda(
     uit = []
     for ev in store.eventsMatchingPredicate_(pred) or []:
         if ev.isAllDay() or ev.availability() == EventKit.EKEventAvailabilityFree:
+            continue
+        if ev.status() == getattr(EventKit, "EKEventStatusCanceled", 3):
             continue
         titel = str(ev.title() or "")
         if any(p.search(titel) for p in patronen):

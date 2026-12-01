@@ -19,7 +19,8 @@ def _backend() -> int:
     return cv2.CAP_ANY
 
 
-def open_camera(index: int, breedte: int = 1280, hoogte: int = 720) -> cv2.VideoCapture:
+def open_camera(index: int, breedte: int = 640, hoogte: int = 480, fps: float = 30.0) -> cv2.VideoCapture:
+    """640x480 is genoeg voor de ooglidpunten op laptopafstand en spaart batterij."""
     cap = cv2.VideoCapture(index, _backend())
     if not cap.isOpened():
         cap.release()
@@ -29,7 +30,7 @@ def open_camera(index: int, breedte: int = 1280, hoogte: int = 720) -> cv2.Video
         if sys.platform == "darwin":
             hint = (
                 "\nOp een Mac: Systeeminstellingen > Privacy en beveiliging > Camera, "
-                "en zet de camera aan voor Terminal (of het programma waarmee je dit start)."
+                "en zet de camera aan voor 'Energie' (of voor Terminal als je het venster vanuit Terminal start)."
             )
         elif sys.platform == "win32":
             hint = "\nOp Windows: Instellingen > Privacy en beveiliging > Camera, en sta bureaubladapps toe."
@@ -39,6 +40,7 @@ def open_camera(index: int, breedte: int = 1280, hoogte: int = 720) -> cv2.Video
         )
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, breedte)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, hoogte)
+    cap.set(cv2.CAP_PROP_FPS, fps)
     # Eerste beelden zijn vaak zwart terwijl de camera opstart.
     for _ in range(5):
         ok, _beeld = cap.read()

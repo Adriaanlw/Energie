@@ -56,8 +56,9 @@ class Instellingen:
     def kalibratie_obj(self) -> Optional[Kalibratie]:
         if not self.kalibratie:
             return None
+        velden = Kalibratie.__dataclass_fields__
         try:
-            return Kalibratie(**self.kalibratie)
+            return Kalibratie(**{k: v for k, v in self.kalibratie.items() if k in velden})
         except TypeError:
             return None
 
@@ -89,9 +90,12 @@ def opslaan(inst: Instellingen, map_: Optional[Path] = None) -> Path:
 
 
 def uur_uit_tekst(tekst: str) -> float:
-    """'07:30' -> 7.5, '23:15' -> -0.75 (rond middernacht)."""
-    u, m = tekst.strip().split(":")
-    waarde = int(u) + int(m) / 60
-    if not 0 <= waarde < 24:
-        raise ValueError(f"ongeldige tijd: {tekst}")
-    return waarde - 24 if waarde >= 12 else waarde
+    """'07:30' -> 7.5, '12:30' -> 12.5, '23:15' -> -0.75 (avond telt als 'gisteravond')."""
+    try:
+        u, m = tekst.strip().split(":")
+        waarde = int(u) + int(m) / 60
+    except ValueError:
+        raise ValueError(f"ongeldige tijd '{tekst}', gebruik UU:MM, bijv. 07:30") from None
+    if not 0 <= waarde < 24 or not 0 <= int(m) < 60:
+        raise ValueError(f"ongeldige tijd '{tekst}', gebruik UU:MM, bijv. 07:30")
+    return waarde - 24 if waarde >= 18 else waarde
