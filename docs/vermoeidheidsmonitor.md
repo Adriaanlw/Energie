@@ -165,3 +165,25 @@ testrun gedownload; zonder internet wordt die test overgeslagen.
 
 Het meegeleverde model `face_landmarker.task` is van Google MediaPipe en valt
 onder de Apache License 2.0.
+
+---
+
+## Nauwkeurigheid en grenzen
+
+* **Omrekening naar KSS.** De score (0-100) wordt omgerekend naar een geschatte KSS. Die
+  omrekening is een eigen schatting, gebaseerd op bekende verbanden tussen PERCLOS en KSS
+  (Wierwille 1994; Dinges 1998; Ingre 2006). Hij is niet gevalideerd voor deze webcamopstelling.
+  Daarom leert de energieplanner bij met je eigen inschattingen.
+* **PERCLOS bepaalt het niveau.** PERCLOS van 15% telt op zichzelf al als "slaperig", 30% als "zeer
+  slaperig". Knipperduur, geeuwen en knikken kunnen de score alleen verder verhogen.
+* **Naar beneden kijken** (toetsenbord, telefoon) laat oogleden lager lijken. Wijkt je hoofd meer
+  dan 20° af van je gewone houding van het afgelopen kwartier, dan meet het programma de ogen even niet.
+* **Langzaam zwaarder wordende oogleden.** De oogreferentie mag binnen een half uur hooguit 10%
+  dalen, zodat een langzaam dichtzakkend ooglid niet als "nieuw normaal" wordt gezien. Ben je even
+  uit beeld geweest (andere bril, lenzen), dan mag hij meteen opnieuw.
+* **Weinig licht.** Getest: tot een heel donker beeld (helderheid ~6 van 255, met sensorruis)
+  blijft de ooglidmeting goed. Daaronder meet het programma niet ("te donker"). Beeldverbetering
+  (CLAHE) is ook getest, maar maakte de meting iets slechter en zit er daarom niet in. In het
+  donker maakt een webcam minder beelden per seconde. Onder 20 per seconde telt de knipperduur
+  niet mee, want die is dan onnauwkeurig.
+* **Batterij.** Op batterij meet hij met 10 in plaats van 15 beelden per seconde.

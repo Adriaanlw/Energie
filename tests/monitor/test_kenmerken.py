@@ -61,3 +61,10 @@ def test_oogsluiting_zonder_knippermaat_gebruikt_alleen_ear():
 def test_oogsluiting_is_persoonlijk_genormaliseerd():
     # Iemand met smalle ogen (open EAR 0.22) is met 0.22 gewoon "open".
     assert oogsluiting(_m(0.22, 0.3), 0.22, 0.3, 0.35, 0.6) == pytest.approx(0.0)
+
+
+def test_helderheid_en_te_donker():
+    from vermoeidheidsmonitor.gezicht import TE_DONKER, helderheid
+
+    assert helderheid(np.full((10, 10, 3), 5, np.uint8)) < TE_DONKER
+    assert helderheid(np.full((10, 10, 3), 120, np.uint8)) > TE_DONKER

@@ -112,12 +112,11 @@ def test_lange_reis_oost_vervroegen():
     plan = maak_reisplan(klok, TZ, ZoneInfo("Asia/Dubai"), date(2027, 3, 1), date(2027, 3, 20))
     assert plan.strategie == "klok vervroegen"
     assert plan.verschil_u == pytest.approx(3.0)
-    # Vervroegen: licht vanaf het opstaan (als je wakker bent), gedimd in de avond voor bedtijd.
+    # Vervroegen: licht in de ochtend, gedimd in de avond voor bedtijd; nooit licht tijdens je slaap.
+    _controleer_vensters(plan)
     for d in plan.dagen:
-        assert d.zoek_licht[0] >= d.wektijd
         assert d.vermijd_licht[1] == d.bedtijd
-    # De klok schuift pas na de eerste dag op: dag 1 sta je op je gewone tijd op.
-    assert plan.dagen[0].wektijd.hour == 7
+        assert d.zoek_licht[1] <= d.bedtijd
     assert plan.terugreis is not None and plan.terugreis.strategie == "klok verlaten"
 
 
@@ -134,10 +133,20 @@ def test_west_verlaten():
     assert plan.verschil_u == pytest.approx(-6.0)
     assert plan.dagen[-1].opmerkingen[-1].startswith("Klaar")
     # Verlaten: licht in de avond voor bedtijd, en de ochtend na het opstaan juist niet.
-    for d in plan.dagen:
+    _controleer_vensters(plan)
+    for vorige, d in zip(plan.dagen, plan.dagen[1:]):
         assert d.zoek_licht[1] == d.bedtijd
-        assert d.vermijd_licht[0] == d.wektijd
+        if d.plaats == vorige.plaats:
+            assert d.vermijd_licht[0] == vorige.wektijd  # vanaf je (lokale) wektijd die ochtend
         assert "zonnebril" in " ".join(d.opmerkingen)
+
+
+def _controleer_vensters(plan):
+    """Elke nacht ~je gewone slaapduur; licht zoeken nooit midden in je slaap."""
+    for d in plan.dagen:
+        duur = (d.wektijd - d.bedtijd).total_seconds() / 3600
+        assert 7.0 <= duur <= 9.0, (d.datum, d.bedtijd, d.wektijd)
+        assert not (d.bedtijd < d.zoek_licht[0] < d.wektijd), d
 
 
 def test_reis_over_zomertijd_blijft_kloppen():

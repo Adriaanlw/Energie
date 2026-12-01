@@ -96,10 +96,11 @@ def dagadvies(
             "Cafeïne",
             "Huberman raadt aan je eerste koffie 90-120 minuten na het opstaan te nemen. "
             "Dat het de middagdip voorkomt, is niet goed onderzocht; probeer het gerust. "
-            f"Wél goed onderzocht: na {(in_bed - timedelta(hours=8)):%H:%M} (8 uur voor bedtijd) "
-            "geen cafeïne meer (Drake 2013). Dat geldt voor ongeveer één kop koffie (~100 mg); bij een "
-            "dubbele espresso of energiedrank (~200 mg) liever 12 uur van tevoren stoppen (Gardiner 2023).",
-            ZWAK + " (moment van eerste koffie) / " + ZEKER + " (stoptijd)",
+            f"Beter onderzocht: na {(in_bed - timedelta(hours=8)):%H:%M} (ongeveer 8 uur voor bedtijd) "
+            "geen cafeïne meer voor een gewone kop koffie (~100 mg); bij een dubbele espresso of "
+            "energiedrank (~200 mg) liever 12-13 uur van tevoren stoppen (Gardiner 2023). Zelfs 6 uur "
+            "voor bedtijd kost een grote dosis nog ~1 uur slaap (Drake 2013). Mensen verschillen hier sterk in.",
+            ZWAK + " (moment van eerste koffie) / " + REDELIJK + " (stoptijd)",
         )
     )
 
@@ -148,7 +149,10 @@ def dagadvies(
         )
     )
 
-    dimmen = in_bed - timedelta(hours=2, minutes=30)
+    # Dimmen vanaf je melatoninestart (DLMO, ~2 uur voor je gewone inslaaptijd), of eerder
+    # als je vanavond eerder naar bed moet.
+    dlmo = _t(d + timedelta(days=1), klok.inslapen - 2.0, tz)
+    dimmen = min(dlmo, in_bed - timedelta(hours=2, minutes=30))
     uit.append(
         Advies(
             dimmen,

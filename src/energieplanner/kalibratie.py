@@ -45,11 +45,13 @@ from .slaap import Episode
 
 KWARTIER = timedelta(minutes=15)
 FASE_OFFSETS = np.arange(-3.0, 3.01, 0.25)
-CENSUUR_GRENS = 4.5  # camera-KSS hieronder = "geen tekenen van slaperigheid"
 CAMERA_ZIET_VANAF = 5.5
+CENSUUR_GRENS = CAMERA_ZIET_VANAF  # camera-KSS hieronder = alleen "hoogstens dit", geen exacte waarde
 MIN_INFORMATIEF = 12  # kwartieren met slaperigheid of zelfinschattingen
 VOLLEDIG_BIJ = 40  # zoveel informatieve metingen -> correctie telt volledig
-CAMERA_GEWICHT = 0.25  # een kwartier camera telt voor een kwart van een eigen inschatting
+# Opeenvolgende camerakwartieren lijken sterk op elkaar (geen onafhankelijke metingen).
+# Daarom telt de camera per dag hooguit zoveel als 2 eigen inschattingen.
+CAMERA_MAX_PER_DAG = 2.0
 # Voorkennis (zoals in een Bayesiaanse schatting): een klok wijkt meestal hooguit
 # ~1,5 uur af van wat je slaaptijden zeggen, en de middagdip ligt dicht bij de standaard.
 # Zonder dit kan ruis in een paar afgeronde KSS-scores een rare uitkomst geven.
@@ -144,12 +146,28 @@ class KalibratieResultaat:
     melding: str
 
 
-def _verlies(pred: np.ndarray, cam: np.ndarray, zelf_pred: np.ndarray, zelf: np.ndarray, a: float, b: float) -> float:
+def _verlies(
+    pred: np.ndarray,
+    cam: np.ndarray,
+    zelf_pred: np.ndarray,
+    zelf: np.ndarray,
+    a: float,
+    b: float,
+    cam_gewicht: Optional[np.ndarray] = None,
+) -> float:
     p_cam = a + b * pred
     gecensureerd = cam < CENSUUR_GRENS
     fout_cam = np.where(gecensureerd, np.maximum(0.0, p_cam - CENSUUR_GRENS), p_cam - cam)
+    g = np.full(len(cam), 0.25) if cam_gewicht is None else cam_gewicht
     fout_zelf = (a + b * zelf_pred) - zelf
-    return float(CAMERA_GEWICHT * np.sum(fout_cam**2) + np.sum(fout_zelf**2))
+    return float(np.sum(g * fout_cam**2) + np.sum(fout_zelf**2))
+
+
+def _camera_gewichten(kwartieren: list[tuple[datetime, float, int]], tz: tzinfo) -> np.ndarray:
+    per_dag: dict[date, int] = {}
+    for t, _, _ in kwartieren:
+        per_dag[t.astimezone(tz).date()] = per_dag.get(t.astimezone(tz).date(), 0) + 1
+    return np.array([CAMERA_MAX_PER_DAG / per_dag[t.astimezone(tz).date()] for t, _, _ in kwartieren])
 
 
 def kalibreer(
@@ -178,6 +196,7 @@ def kalibreer(
         )
 
     cam = np.array([k for _, k, _ in kwartieren])
+    cam_g = _camera_gewichten(kwartieren, tz)
     zelf_k = np.array([k for _, k in zelf])
     a_dip = params.dip_amplitude
     dips = (a_dip * 0.5, a_dip, a_dip * 1.5) if a_dip else (None,)
@@ -195,7 +214,8 @@ def kalibreer(
                 b, a = np.polyfit(zp, zelf_k, 1)
                 b = float(np.clip(b, 0.8, 1.25))
                 a = float(np.mean(zelf_k - b * zp))
-            fout = _verlies(pred, cam, zp, zelf_k, a, b)
+            fout = _verlies(pred, cam, zp, zelf_k, a, b, cam_g)
+            fout += VOORKENNIS_GEWICHT * (((b - 1) / 0.2) ** 2 + (a / 1.5) ** 2)
             fout += VOORKENNIS_GEWICHT * (offset / FASE_SPREIDING_U) ** 2
             if dip is not None and a_dip:
                 fout += VOORKENNIS_GEWICHT * ((dip - a_dip) / a_dip) ** 2
@@ -204,13 +224,14 @@ def kalibreer(
 
     fout, offset, dip, a, b, zp = beste
     gewicht = min(1.0, informatief / VOLLEDIG_BIJ)
+    gewicht_schaal = min(1.0, len(zelf) / VOLLEDIG_BIJ)  # a en b komen alleen uit eigen inschattingen
     r2 = None
     if len(zelf) >= 5 and np.var(zelf_k) > 0:
         r2 = 1 - float(np.sum((a + b * zp - zelf_k) ** 2)) / float(np.sum((zelf_k - zelf_k.mean()) ** 2))
     kal = Kalibratie(
         fase_correctie_u=offset * gewicht,
-        kss_schaal=1 + (b - 1) * gewicht,
-        kss_verschuiving=a * gewicht,
+        kss_schaal=1 + (b - 1) * gewicht_schaal,
+        kss_verschuiving=a * gewicht_schaal,
         dip_amplitude=None if dip is None else a_dip + (dip - a_dip) * gewicht,
         dagen=len(dagen),
         uren=uren,
@@ -238,8 +259,9 @@ def live_correctie(
     camera alleen als die duidelijk slaperigheid ziet die hoger is dan voorspeld.
     """
     for t, k in sorted(zelfinschattingen or [], reverse=True):
-        if nu - timedelta(hours=1) <= t <= nu:
-            verschil = k - voorspelde_kss(t)
+        if nu - timedelta(hours=3) <= t <= nu:
+            # Telt het sterkst direct na je inschatting en dooft dan geleidelijk uit.
+            verschil = (k - voorspelde_kss(t)) * float(np.exp(-(nu - t).total_seconds() / 7200))
             return verschil if abs(verschil) >= 0.5 else 0.0
     recent = [(t, k) for t, k in metingen if nu - venster <= t <= nu]
     if len(recent) < 60:  # minder dan ~10 minuten echte meting

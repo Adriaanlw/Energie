@@ -15,6 +15,7 @@ from .slaap import Episode, hoofdslaap_per_dag, vul_ontbrekende_nachten
 GESCHIEDENIS_DAGEN = 14
 INERTIE_GRENS = -1.5  # W boven deze waarde: slaapinertie grotendeels voorbij
 PIEK_MARGE = timedelta(minutes=45)
+MIN_FASE = timedelta(minutes=20)
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class Dagvoorspelling:
     tweede_piek: Optional[datetime]
     wmz: tuple[datetime, datetime]
     band_curves: list[Curve] = field(default_factory=list)  # klok sigma eerder / later
+    doorwaken: Optional[Curve] = None  # als je na je bedtijd toch wakker blijft
     wektijd_geschat: bool = False
     inertie_eind: Optional[datetime] = None
 
@@ -209,10 +211,17 @@ def voorspel_dag(
     fasen: list[Fase] = []
     vorige_eind = wakker
     for naam, a, b in grenzen:
+        if naam != "slaaptijd":
+            b = min(b, bedtijd)  # geen dagfasen na je bedtijd
+        else:
+            a = bedtijd
         a = max(a, vorige_eind)
-        if b <= a:
-            continue
+        if b - a < MIN_FASE and naam != "slaaptijd":
+            continue  # te kort om iets mee te doen; wordt opgenomen in de vorige/volgende fase
         uitleg = UITLEG["ochtendpiek"] if naam == "piek" else UITLEG[naam]
+        if fasen and fasen[-1].tot < a:
+            vorige = fasen[-1]
+            fasen[-1] = Fase(vorige.naam, vorige.van, a, vorige.uitleg)  # gat dichten
         fasen.append(Fase(naam, a, b, uitleg))
         vorige_eind = b
 
@@ -230,6 +239,10 @@ def voorspel_dag(
         wektijd_geschat=geschat,
     )
     voorspelling.band_curves = banden_curves
+    if met_banden:
+        # Ben je na je bedtijd nog op, dan heb je niet geslapen: aparte curve zonder die nacht.
+        zonder_nacht = [e for e in gevuld if e.start < bedtijd]
+        voorspelling.doorwaken = simuleer(zonder_nacht, van, bedtijd + timedelta(hours=10), tz, p, kalibratie)
     voorspelling.inertie_eind = inertie_eind
     return voorspelling
 
@@ -244,6 +257,7 @@ class Nu:
     alert_tot: Optional[tuple[datetime, datetime, datetime]]  # (verwacht, vroegst, laatst)
     slaperig_vanaf: Optional[tuple[datetime, datetime, datetime]]
     correctie: float = 0.0  # live correctie uit de camera (KSS-punten)
+    alert_vanaf: Optional[datetime] = None
 
 
 def _band(
@@ -259,7 +273,8 @@ def _band(
 
 def analyse_nu(v: Dagvoorspelling, nu: datetime, live_correctie: float = 0.0) -> Nu:
     """Waar sta je nu, en hoe lang duurt het nog? `live_correctie` (KSS) komt uit de camera."""
-    kss = float(np.clip(v.curve.kss_op(nu) + live_correctie, 1, 9))
+    curve = v.doorwaken if (v.doorwaken is not None and nu > v.bedtijd) else v.curve
+    kss = float(np.clip(curve.kss_op(nu) + live_correctie, 1, 9))
     fase = v.fase_op(nu)
     resterend = fase.tot - nu if fase else None
 
@@ -268,8 +283,10 @@ def analyse_nu(v: Dagvoorspelling, nu: datetime, live_correctie: float = 0.0) ->
         def uitdovend(uren: float) -> float:
             return live_correctie * float(np.exp(-uren / 2.0))
 
+        vanaf_live = max(nu, v.inertie_eind or nu)
+
         def kruis(drempel):
-            basis = _kruising(v.curve, nu, v.bedtijd, drempel, uitdovend)
+            basis = _kruising(v.curve, vanaf_live, v.bedtijd, drempel, uitdovend)
             if basis is None:
                 return None
             breedte = timedelta(hours=v.klok.onzekerheid_u)
@@ -285,7 +302,14 @@ def analyse_nu(v: Dagvoorspelling, nu: datetime, live_correctie: float = 0.0) ->
 
         alert_tot, slaperig = band(5.0), band(7.0)
 
-    return Nu(nu, kss, kss_niveau(kss), fase, resterend, alert_tot, slaperig, live_correctie)
+    alert_vanaf = None
+    if kss >= 5.0 and v.inertie_eind and nu < v.inertie_eind + timedelta(hours=1):
+        i0, i1 = v.curve.index(nu), v.curve.index(v.bedtijd)
+        for i in range(i0, i1 + 1):
+            if v.curve.kss[i] + live_correctie < 5.0:
+                alert_vanaf = v.curve.tijden[i]
+                break
+    return Nu(nu, kss, kss_niveau(kss), fase, resterend, alert_tot, slaperig, live_correctie, alert_vanaf)
 
 
 def actieve_dag(nu: datetime, wakker_vandaag: datetime) -> date:

@@ -89,10 +89,11 @@ def agenda_toegang(vragen: bool = False, wacht_s: float = 60) -> Optional[bool]:
     except ImportError:
         return None
     status = EventKit.EKEventStore.authorizationStatusForEntityType_(EventKit.EKEntityTypeEvent)
-    # 3 = toegestaan (oud), 4 = volledige toegang (macOS 14+); 2 = geweigerd, 1 = beperkt
-    if status in (3, 4):
+    # 3 = volledige toegang (vroeger 'authorized'); 4 = alleen schrijven (macOS 14+, niet genoeg);
+    # 2 = geweigerd; 1 = beperkt; 0 = nog niet gevraagd
+    if status == 3:
         return True
-    if status in (1, 2) or not vragen:
+    if status != 0 or not vragen:
         return False
     store = EventKit.EKEventStore.alloc().init()
     klaar = threading.Event()
@@ -107,6 +108,8 @@ def agenda_toegang(vragen: bool = False, wacht_s: float = 60) -> Optional[bool]:
     else:
         store.requestAccessToEntityType_completion_(EventKit.EKEntityTypeEvent, antwoord)
     klaar.wait(wacht_s)
+    if not klaar.is_set():  # nog geen antwoord: kijk naar de status zoals die nu is
+        return EventKit.EKEventStore.authorizationStatusForEntityType_(EventKit.EKEntityTypeEvent) == 3
     return toegang["ok"]
 
 

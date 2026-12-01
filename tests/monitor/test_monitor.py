@@ -141,3 +141,88 @@ def test_geheugen_blijft_begrensd():
         r.voeg_toe(60 + i * 0.5, 0.3, 0.1)
         r.waarden(60 + i * 0.5)
     assert len(r.sessie_ear_waarden) <= 7200
+
+
+class _NepCamera:
+    def read(self):
+        import numpy as np
+
+        return True, np.zeros((48, 64, 3), np.uint8)
+
+    def release(self):
+        pass
+
+
+class _NepDetector:
+    helderheid = 100.0
+
+    def verwerk(self, beeld, t):
+        return meting(0.0), None
+
+    def sluit(self):
+        pass
+
+
+def _nep_lus(tmp_path):
+    from vermoeidheidsmonitor.kern import Meetlus
+
+    lus = Meetlus(tmp_path, Instellingen(), max_fps=1000, rusten_als_weg=True)
+    lus._detector = _NepDetector()
+    lus.camera_geopend = 0
+
+    def open_camera():
+        if lus._cap is None:
+            lus._cap = _NepCamera()
+            lus.camera_geopend += 1
+        return True
+
+    lus._open_camera = open_camera
+    return lus
+
+
+def test_na_pauze_direct_weer_meten(tmp_path):
+    import time
+
+    lus = _nep_lus(tmp_path)
+    lus._laatst_gezicht = time.monotonic() - 3600  # lang geleden
+    lus.pauzeer(0.0001)
+    time.sleep(0.02)
+    lus.stap()  # pauze verlopen
+    frame = lus.stap()
+    assert frame.beeld is not None and not lus.rust
+
+
+def test_vergrendeld_scherm_los_van_eigen_pauze(tmp_path):
+    lus = _nep_lus(tmp_path)
+    lus.pauzeer(120)
+    lus.scherm_vergrendeld = True
+    lus.scherm_vergrendeld = False  # ontgrendelen hervat je eigen pauze niet
+    assert lus.camera_uit
+    lus.hervat()
+    assert not lus.camera_uit
+
+
+def test_venster_pauze_kort_eigen_pauze_niet_in(tmp_path):
+    lus = _nep_lus(tmp_path)
+    lus.pauzeer(120)
+    lus.pauzeer(2, "venster")
+    lus.hervat(alleen_reden="venster")
+    assert lus.gepauzeerd  # je eigen pauze van 2 uur loopt door
+
+
+def test_rust_als_niemand_in_beeld_en_wakker_bij_invoer(tmp_path):
+    import time
+
+    lus = _nep_lus(tmp_path)
+    lus._detector.verwerk = lambda b, t: (None, None)
+    lus._laatst_gezicht = time.monotonic() - 11 * 60
+    invoer = {"s": 600.0}
+    lus.seconden_sinds_invoer = lambda: invoer["s"]
+    lus.stap()
+    assert lus.rust
+    lus.stap()
+    assert lus.rust  # nog steeds niemand aan de computer
+    invoer["s"] = 1.0  # muis bewogen
+    lus._detector.verwerk = lambda b, t: (meting(0.0), None)
+    frame = lus.stap()
+    assert frame.beeld is not None and not lus.rust

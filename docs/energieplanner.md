@@ -32,7 +32,8 @@ in de ochtend, en 7 of hoger om 4 uur 's nachts als je doorhaalt.
    dan de hele middag vrijwel vlak. Veel studies vinden een piek in de late ochtend, een dip
    tussen 13:00 en 16:00 en een tweede piek in de late middag of vroege avond (Monk 2005). Het
    model voegt daarom een klokgebonden dal toe: een klokvorm (gaussisch) met een breedte van
-   1,5 uur, 2,8 uur voor de top van C, ongeveer 0,35 KSS-punt diep. Bewust geen volledige
+   1,5 uur, 2,8 uur voor de top van C. Ten opzichte van het model zonder dip is het dal ~0,9
+   KSS-punt diep; ten opzichte van je ochtendpiek zie je ~0,35 KSS-punt terug. Bewust geen volledige
    12-uursgolf, want die zou ook 's nachts en vroeg in de ochtend iets doen, en daar is geen
    bewijs voor. Uitkomst bij een slaap van 23:00 tot 07:00: piek rond 11:00, dip rond 13:45,
    tweede piek rond 17:00. De kalibratie kiest de diepte (×0,5, ×1 of ×1,5). Uitzetten kan met
@@ -42,8 +43,12 @@ in de ochtend, en 7 of hoger om 4 uur 's nachts als je doorhaalt.
    Daarom wordt W geschaald met 1 - e^(-slaapduur / 1 uur): na een dutje van 20 minuten ~30%,
    na een nacht 100%.
 
-*Vereenvoudiging:* het originele model heeft een "breekpunt" in het herstel tijdens de slaap;
-hier is dat herstel puur exponentieel. Voor de dagcurve na een gewone nacht maakt dat weinig uit.
+4. **Breekpunt in het herstel tijdens de slaap** (zoals in het originele model): tot S = 12,2
+   herstelt de slaapdruk exponentieel, daarboven lineair en traag. Zonder breekpunt herstelt S
+   ook na een korte nacht vrijwel volledig, en reageert de curve nauwelijks op te weinig slaap.
+   De helling boven het breekpunt (0,4 per uur) kon niet tegen het artikel worden gecontroleerd.
+   Hij is zo gekozen dat een nacht van 8 uur de slaapdruk precies volledig herstelt, zoals in
+   het originele model. Een nacht van 4 uur geeft dan de volgende ochtend ~0,9 KSS-punt meer.
 
 **Het ultradiane ritme** (een cyclus van ~90 minuten overdag, Kleitman's "BRAC") zit er bewust
 niet in. Het bewijs daarvoor is zwak en wisselend; de planner noemt het alleen als bandbreedte
@@ -62,7 +67,7 @@ niet in. Het bewijs daarvoor is zwak en wisselend; de planner noemt het alleen a
 
 **Hoe lang nog?** Het moment waarop je KSS boven 5 komt (niet meer alert) of boven 7 (slaperig).
 De **bandbreedte** komt uit dezelfde berekening met je klok σ eerder en σ later. σ is de
-onzekerheid over je klokstand: 1,25 uur zonder gegevens, ongeveer 0,5 uur na enkele weken, en
+onzekerheid over je klokstand: 1,5 uur zonder gegevens, ongeveer 0,5 uur na enkele weken, en
 groter als je ritme onregelmatig is.
 
 ## 2. Je biologische klok bij een onregelmatig ritme
@@ -102,9 +107,12 @@ populaire boeken en worden hier niet gebruikt.
 
 ## 4. Slaapbehoefte, slaapschuld en "readiness"
 
-* **Slaapbehoefte**: het gemiddelde over de week (MCTQ: SDweek). De langere slaap op vrije dagen
-  is deels inhaalslaap en dus niet je behoefte. Begrensd tussen 7 en 9 uur, of zelf ingesteld. Na een paar weken met de camera laat
-  `energieplanner dagen` ook zien na hoeveel slaap je de volgende dag het alertst was.
+* **Slaapbehoefte**: standaard 8 uur (aanbeveling voor volwassenen: 7-9 uur). Wat je gewoonlijk
+  slaapt is níet je behoefte; anders zou chronisch te kort slapen nooit zichtbaar worden. De
+  planner leert je behoefte wel uit periodes met 3 of meer vrije dagen achter elkaar (vakantie):
+  vanaf de derde nacht is de inhaalslaap voorbij en slaap je ongeveer wat je nodig hebt (Kitamura
+  e.a. 2016). Begrensd tussen 7 en 9 uur, of zelf in te stellen. Na een paar weken met de camera en
+  de reactietest laat `energieplanner dagen` ook zien na hoeveel slaap je het scherpst was.
 * **Slaapschuld** is wetenschappelijk goed onderbouwd, maar het is geen bank die je uur voor uur
   terugbetaalt. Wie dagen achter elkaar te kort slaapt, gaat steeds slechter presteren
   (Van Dongen e.a. 2003; Belenky e.a. 2003), terwijl je zelf nauwelijks merkt dat je slaperiger
@@ -116,7 +124,8 @@ stofwisselingseffecten blijven (Depner e.a. 2019). De
   planner het ook: een gewogen tekort over de laatste 14 gemeten nachten.
 * **"Readiness"-scores** van Oura, Whoop en Garmin zijn eigen mengsels van hartslagvariabiliteit,
   rusthartslag en slaap, zonder onafhankelijke validatie als maat voor alertheid. De planner
-  gebruikt in plaats daarvan de voorspelde KSS, waarin je slaapgeschiedenis al zit, plus de
+  gebruikt in plaats daarvan de voorspelde KSS (waarin je slaap van de afgelopen nachten meetelt;
+  chronisch slaaptekort ondervoelt hij, net als jijzelf), de reactietest (PVT-B), en de
   gemeten KSS van de camera.
 
 ## 5. Licht en slaapadvies
@@ -125,8 +134,8 @@ stofwisselingseffecten blijven (Depner e.a. 2019). De
 |---|---|
 | Vaste wektijd, ook in het weekend (max. 1 uur later) | sterk |
 | Licht binnen een uur na het opstaan; daglichtlamp van 10.000 lux voor 20-30 minuten als de zon later opkomt (in Groningen in de winter rond 8:45) | sterk |
-| 's Avonds licht dimmen vanaf ~2,5 uur voor bedtijd (DLMO) en geen fel licht tussen 23:00 en 04:00 | sterk (licht remt melatonine en verschuift je klok); het effect van schermen zelf is klein |
-| Geen cafeïne in de laatste 8 uur voor bedtijd | sterk (Drake e.a. 2013: 6 uur ervoor kost nog ~1 uur slaap) |
+| 's Avonds licht dimmen vanaf je melatoninestart (DLMO, ~2 uur voor je gewone inslaaptijd; eerder als je vroeger naar bed moet), en geen fel licht tot je biologische ochtend | sterk (licht remt melatonine en verschuift je klok); het effect van schermen zelf is klein |
+| Geen cafeïne in de laatste ~8 uur voor bedtijd (één kop koffie, ~100 mg); 12-13 uur bij ~200 mg | redelijk (Gardiner e.a. 2023, meta-analyse; Drake e.a. 2013: 400 mg 6 uur ervoor kost nog ~1 uur slaap); grote verschillen tussen mensen |
 | Eerste koffie pas 90-120 minuten na het opstaan (Huberman) | zwak: het adenosine-argument is niet aangetoond |
 | Avondzon / zonsondergang bekijken (Huberman) | zwak; daglicht overdag in het algemeen: redelijk |
 | Dutje (optioneel): 10-20 minuten, of een volle cyclus van ~90 minuten als je bedtijd ver genoeg weg is; niet 30-60 minuten. Op je middagdip, uiterlijk 8 uur voor je bedtijd | redelijk (Brooks & Lack 2006; Lovato & Lack 2010). De bekende regel "voor 15:00" is dezelfde regel voor iemand die om 23:00 slaapt |
@@ -173,6 +182,17 @@ wakkere uren (Eastman & Burgess 2009):
 Je klok verschuift pas na een dag licht. Dag 1 begint daarom op je gewone tijd, en elke volgende
 dag een stap verder. Er wordt gerekend met de thuistijd zoals die bij vertrek gold; een
 zomertijdwissel tijdens de reis verandert je lichaamsklok niet.
+
+**Slapen op de bestemming** gebeurt zoveel mogelijk in de lokale nacht (Sack 2010; Eastman &
+Burgess 2009): westwaarts niet vroeger dan ~anderhalf uur voor je gewone bedtijd (later opblijven
+gaat makkelijk en helpt mee); oostwaarts hooguit een uur eerder dan je lichaamsklok wil. Bij elk
+lichtvenster staat of je naar buiten kunt of beter een daglichtlamp gebruikt.
+
+**Korte reis:** "ankerslaap" (Minors & Waterhouse 1981): slaap in elk geval 4 uur in je
+thuis-nacht, de rest wanneer het uitkomt, en vermijd fel licht rond je biologische nacht.
+
+**Terugreis:** een eigen plan, dat uitgaat van hoe ver je klok op de bestemming echt verschoven
+is (bij een kort verblijf is dat minder dan het volle tijdsverschil).
 Melatonine kan helpen, maar overleg dat met je huisarts; het staat daarom niet in het schema.
 
 ## 8. Persoonlijk maken (kalibratie)
@@ -182,18 +202,31 @@ Twee bronnen:
    is per definitie een zelfrapportage, dus dit is het beste ijkpunt.
 2. **De camera.** Oogsignalen stijgen vooral vanaf KSS 6-7 (Ingre e.a. 2006; Åkerstedt e.a. 2010).
    Een lage camerawaarde betekent dus "geen tekenen van slaperigheid", niet "precies KSS 3". Die
-   lage waarden tellen daarom als bovengrens (hoogstens ~4,5), niet als exacte waarde. Anders zou
-   het model ten onrechte steeds alerter worden.
+   lage waarden (onder KSS 5,5, waar de camera niets ziet) tellen daarom als bovengrens, niet als
+   exacte waarde. Anders zou het model ten onrechte steeds alerter worden.
+   Camerametingen van één dag hangen sterk samen. Daarom telt de camera per dag hooguit zoveel als
+   twee eigen inschattingen.
 
 Elke week (vanzelf, of met `energieplanner kalibreer`) zoekt de planner welke klokverschuiving
 (-3 tot +3 uur) en welke diepte van de middagdip het best passen. De schaal van de KSS leert hij
-alleen uit eigen inschattingen. Er wordt voorkennis meegewogen: een klok wijkt meestal hooguit
-~1,5 uur af, en de dip ligt dicht bij de standaard. Zo kan ruis in een paar afgeronde scores
-geen rare uitkomst geven. Met weinig gegevens wordt de correctie afgezwakt.
+alleen uit eigen inschattingen. Voor alle vier de waarden wordt voorkennis meegewogen: een klok
+wijkt meestal hooguit ~1,5 uur af, de dip ligt dicht bij de standaard, en de schaal dicht bij 1.
+Zo kan ruis in een paar afgeronde scores geen rare uitkomst geven. Met weinig gegevens wordt de
+correctie afgezwakt. Tip: geef je inschatting op wisselende momenten, niet alleen als je je
+slaperig voelt; anders leert het model een vertekend beeld.
 
 **Live correctie:** ziet de camera de afgelopen 30 minuten duidelijk slaperigheid (KSS ≥ 5,5) die
-hoger is dan voorspeld, of heb je het afgelopen uur zelf iets aangegeven, dan schuift de
-voorspelling mee. Dat dooft binnen een paar uur uit. De camera maakt de voorspelling nooit alerter.
+hoger is dan voorspeld, of heb je in de afgelopen uren zelf iets aangegeven, dan schuift de
+voorspelling mee. Dat dooft geleidelijk uit (halfwaardetijd ~1,4 uur). De camera maakt de
+voorspelling nooit alerter.
+
+## 9. Reactietest (PVT-B)
+
+De Psychomotor Vigilance Test van 3 minuten (Basner e.a. 2011) is de standaard objectieve maat
+voor de gevolgen van slaaptekort. Bij chronisch te weinig slaap lopen hoe slaperig je je voelt en
+hoe snel je reageert uit elkaar (Van Dongen e.a. 2003); deze test laat zien wat je zelf niet merkt.
+Uitkomst: het aantal "missers" (reacties van 355 ms of trager) en valse starts. In
+`energieplanner dagen` staat het per dag naast je slaap.
 
 **De camerascore zelf** wordt geleid door PERCLOS, de best gevalideerde oogmaat (Wierwille 1994;
 Dinges 1998): PERCLOS 15% betekent op zichzelf al "slaperig", 30% "zeer slaperig". Knipperduur,
@@ -225,3 +258,9 @@ zodat ze niet als slaperigheid tellen.
 * Dinges DF e.a. (1998). Evaluation of techniques for ocular measurement as an index of fatigue and the basis for alertness management. NHTSA, DOT HS 808 762.
 * Gardiner C e.a. (2023). The effect of caffeine on subsequent sleep: a systematic review and meta-analysis. *Sleep Med Rev* 69:101764.
 * Stutz J e.a. (2019). Effects of evening exercise on sleep in healthy participants: a systematic review and meta-analysis. *Sports Med* 49:269-287.
+* Lovato N, Lack L (2010). The effects of napping on cognitive functioning. *Prog Brain Res* 185:155-166.
+* Waterhouse J e.a. (2007). Jet lag: trends and coping strategies. *Lancet* 369:1117-1129.
+* Eastman CI e.a. (2005). Advancing circadian rhythms before eastward flight: a strategy to prevent or reduce jet lag. *Sleep* 28:33-44.
+* Sack RL (2010). Jet lag. *N Engl J Med* 362:440-447.
+* Minors DS, Waterhouse JM (1981). Anchor sleep as a synchronizer of rhythms on abnormal routines. *Int J Chronobiol* 7:165-188.
+* Basner M, Mollicone D, Dinges DF (2011). Validity and sensitivity of a brief psychomotor vigilance test (PVT-B) to total and partial sleep deprivation. *Acta Astronaut* 69:949-959.

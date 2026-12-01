@@ -32,7 +32,7 @@ from .score import kss_uit_score
 
 CAMERA_OPNIEUW_S = 30.0
 RUST_NA_GEEN_GEZICHT_S = 10 * 60  # zo lang niemand in beeld: camera uit
-RUST_CONTROLE_S = 2 * 60  # dan elke 2 minuten kort kijken of je er weer bent
+RUST_CONTROLES_S = (120, 240, 480, 900)  # zonder invoerdetectie: steeds minder vaak kijken
 RUST_KIJK_S = 8.0
 KSS_MONSTER_S = 10.0  # één KSS-waarde per 10 seconden bewaren (zoals het logboek)
 
@@ -84,11 +84,17 @@ class Meetlus:
         self.gepauzeerd_tot: Optional[float] = None  # monotonic; inf = tot hervatten
         self.pauze_reden: Optional[str] = None
         self._herkalibreer_gevraagd = threading.Event()
+        # Scherm vergrendeld / slaapt: los van een pauze die jij zelf zet.
+        self.scherm_vergrendeld = False
+        self.scherm_slaapt = False
+        self._was_uit = False
         # Rusten als er lang niemand in beeld is.
         self._laatst_gezicht = time.monotonic()
         self._rust_tot: Optional[float] = None
-        self._kijk_tot: Optional[float] = None
+        self._rust_stap = 0
         self.rust = False
+        # Optioneel (Mac): seconden sinds de laatste toets/muisbeweging; zo weten we wanneer je terug bent.
+        self.seconden_sinds_invoer = None
 
         self.toestand: Optional[Toestand] = None
         # (wandklok, KSS) van echte metingen, één per 10 s, voor de live correctie (1 uur).
@@ -104,6 +110,10 @@ class Meetlus:
         return tot is not None and time.monotonic() < tot
 
     @property
+    def camera_uit(self) -> bool:
+        return self.gepauzeerd or self.scherm_vergrendeld or self.scherm_slaapt
+
+    @property
     def fps(self) -> Optional[float]:
         t = list(self._fps_tijden)
         if len(t) < 10 or t[-1] <= t[0]:
@@ -111,11 +121,17 @@ class Meetlus:
         return (len(t) - 1) / (t[-1] - t[0])
 
     def pauzeer(self, minuten: Optional[float], reden: Optional[str] = None) -> None:
-        self.gepauzeerd_tot = float("inf") if minuten is None else time.monotonic() + minuten * 60
+        nieuw = float("inf") if minuten is None else time.monotonic() + minuten * 60
+        oud = self.gepauzeerd_tot
+        # Een tijdelijke pauze van het venster mag een langere pauze van jezelf niet inkorten.
+        if reden == "venster" and oud is not None and oud > nieuw and self.pauze_reden != "venster":
+            return
+        self.gepauzeerd_tot = nieuw
         self.pauze_reden = reden
+        self._was_uit = True  # na de pauze direct weer meten, ook als de lus de pauze niet 'zag'
 
     def hervat(self, alleen_reden: Optional[str] = None) -> None:
-        """Hervat; met `alleen_reden` alleen als de pauze die reden had (bijv. 'scherm vergrendeld')."""
+        """Hervat; met `alleen_reden` alleen als de pauze die reden had (bijv. 'venster')."""
         if alleen_reden is not None and self.pauze_reden != alleen_reden:
             return
         self.gepauzeerd_tot = None
@@ -164,18 +180,35 @@ class Meetlus:
         if not self.rusten_als_weg:
             return False
         if self._rust_tot is not None:
-            if nu < self._rust_tot:
+            invoer = None
+            if self.seconden_sinds_invoer is not None:
+                try:
+                    invoer = self.seconden_sinds_invoer()
+                except Exception:
+                    invoer = None
+            if invoer is not None:
+                if invoer > 5:  # nog steeds niemand aan de computer
+                    return True
+            elif nu < self._rust_tot:
                 return True
             # Even kijken of er iemand is.
             self._rust_tot = None
-            self._kijk_tot = nu + RUST_KIJK_S
             self._laatst_gezicht = nu - RUST_NA_GEEN_GEZICHT_S + RUST_KIJK_S
         if nu - self._laatst_gezicht >= RUST_NA_GEEN_GEZICHT_S:
             self._sluit_camera()
-            self._rust_tot = nu + RUST_CONTROLE_S
+            wacht = RUST_CONTROLES_S[min(self._rust_stap, len(RUST_CONTROLES_S) - 1)]
+            self._rust_stap += 1
+            self._rust_tot = nu + wacht
             self.rust = True
             return True
         return False
+
+    def _weer_aan(self, nu: float) -> None:
+        """Na een pauze of vergrendeld scherm: direct weer meten (niet eerst rusten)."""
+        self._laatst_gezicht = nu
+        self._rust_tot = None
+        self._rust_stap = 0
+        self.rust = False
 
     def stap(self) -> Frame:
         """Leest één camerabeeld en verwerkt het (als het tijd is)."""
@@ -183,11 +216,18 @@ class Meetlus:
         if self._herkalibreer_gevraagd.is_set():
             self._herkalibreer_gevraagd.clear()
             self.monitor.herkalibreer()
-        if self.gepauzeerd:
+        tot = self.gepauzeerd_tot  # één keer lezen: een pauze die nu binnenkomt niet wegpoetsen
+        verlopen = tot is not None and nu >= tot
+        if (tot is not None and not verlopen) or self.scherm_vergrendeld or self.scherm_slaapt:
             self._sluit_camera()
+            self._was_uit = True
             return Frame(None, None, self.toestand)
-        if self.gepauzeerd_tot is not None:  # pauze voorbij
-            self.hervat()
+        if verlopen and self.gepauzeerd_tot is tot:
+            self.gepauzeerd_tot = None
+            self.pauze_reden = None
+        if self._was_uit:
+            self._was_uit = False
+            self._weer_aan(nu)
         if self._rust_beheer(nu):
             return Frame(None, None, self.toestand)
         if not self._open_camera():
@@ -203,9 +243,14 @@ class Meetlus:
         if nu - self._vorige_verwerking >= self.min_interval:
             self._vorige_verwerking = nu
             self._fps_tijden.append(nu)
-            meting, punten = self._detector_klaar().verwerk(beeld, int((nu - self._start) * 1000))
+            detector = self._detector_klaar()
+            meting, punten = detector.verwerk(beeld, int((nu - self._start) * 1000))
+            from .gezicht import TE_DONKER
+
+            self.monitor.te_donker = detector.helderheid < TE_DONKER
             if meting is not None:
                 self._laatst_gezicht = nu
+                self._rust_stap = 0
                 self.rust = False
             t = nu - self._start
             self.monitor.fps = self.fps

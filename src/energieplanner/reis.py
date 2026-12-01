@@ -26,7 +26,7 @@ Wetenschappelijke basis
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -100,6 +100,18 @@ def kies_strategie(verschil: float) -> tuple[str, float, float]:
     return "vervroegen", 24 + verschil, VERVROEGEN_PER_DAG
 
 
+def _lichtsoort(venster: tuple[datetime, datetime]) -> str:
+    """Praktische tip: overdag naar buiten, anders een daglichtlamp of fel licht binnen."""
+    midden = venster[0] + (venster[1] - venster[0]) / 2
+    if 9 <= midden.hour < 16:
+        return "buiten of bij een raam (anders daglichtlamp)"
+    return "daglichtlamp of fel licht binnen (buiten is het waarschijnlijk donker)"
+
+
+def _verschoven(klok: KlokStand, uren: float) -> KlokStand:
+    return replace(klok, midslaap=klok.midslaap + uren, inslapen=klok.inslapen + uren, wakker=klok.wakker + uren)
+
+
 def maak_reisplan(
     klok: KlokStand,
     thuis: ZoneInfo,
@@ -110,8 +122,16 @@ def maak_reisplan(
     bestemming_naam: str = "bestemming",
     thuis_naam: str = "thuis",
     met_terugreis: bool = True,
+    verschil_override: Optional[float] = None,
 ) -> Reisplan:
+    """Maak een jetlagplan.
+
+    `verschil_override` (alleen intern, voor de terugreis): hoeveel uur je klok echt terug moet,
+    als je klok op de bestemming nog niet helemaal was omgeschakeld.
+    """
+    voorbereiden_dagen = max(0, voorbereiden_dagen)
     verschil = tijdsverschil(thuis, bestemming, _moment(vertrek, 12, thuis))
+    te_schuiven = verschil if verschil_override is None else verschil_override
     # Je lichaamsklok kent geen zomertijd: reken in de thuistijd zoals die bij vertrek gold.
     thuis_klok = timezone(_moment(vertrek, 12, thuis).utcoffset())
     verblijf = (terug - vertrek).days if terug else None
@@ -122,100 +142,133 @@ def maak_reisplan(
             return thuis_naam, thuis
         return bestemming_naam, bestemming
 
-    if abs(verschil) < 2:
+    if abs(te_schuiven) < 2:
         uitleg = (
-            f"Het tijdsverschil is maar {verschil:+.1f} uur. Leef direct op lokale tijd en neem "
+            f"Het tijdsverschil is maar {te_schuiven:+.1f} uur. Leef direct op lokale tijd en neem "
             "'s ochtends daglicht."
         )
         return Reisplan(verschil, "geen aanpassing nodig", uitleg, [])
 
-    # --- Korte reis: op thuistijd blijven ---
+    # --- Korte reis: ankerslaap op thuistijd ---
     if verblijf is not None and verblijf <= KORTE_REIS_DAGEN:
         dagen = []
         d = vertrek
-        while d <= terug:
+        while d < terug:
             naam, tz = plaats(d)
-            wek = _moment(d, klok.wakker, thuis_klok).astimezone(tz)
-            bed = _moment(d, klok.inslapen + 24, thuis_klok).astimezone(tz)
+            midden = _moment(d, klok.midslaap + 24, thuis_klok)  # midden van je thuis-nacht
+            anker = ((midden - timedelta(hours=2)).astimezone(tz), (midden + timedelta(hours=2)).astimezone(tz))
+            tmin = (midden + timedelta(hours=TEMP_MIN_NA_MIDSLAAP)).astimezone(tz)
+            wek_thuis = _moment(d, klok.wakker + 24, thuis_klok).astimezone(tz)
             opm = [
-                "Blijf zoveel mogelijk op thuistijd: plan belangrijke afspraken in je thuis-daguren.",
-                "Eet en drink koffie op je thuistijden als dat lukt.",
+                f"Ankerslaap: slaap in elk geval van {anker[0]:%H:%M} tot {anker[1]:%H:%M} (je thuis-nacht); "
+                "de rest van je slaap mag op een moment dat hier uitkomt (Minors & Waterhouse 1981).",
+                "Plan belangrijke afspraken in je thuis-daguren als dat kan.",
+                f"Rond {tmin:%H:%M} (je biologische nacht) liefst geen fel licht.",
             ]
-            if not (6 <= bed.hour <= 23 or bed.hour == 0):
-                opm.append("Je thuis-bedtijd valt hier op een onhandig moment: neem wat haalbaar is, "
-                           "en houd het in elk geval donker tijdens je thuis-nacht.")
-            dagen.append(ReisDag(d, naam, bed, wek, (wek, wek + timedelta(hours=3)),
-                                 (bed - timedelta(hours=1), bed + timedelta(hours=slaapduur)), opm))
+            dagen.append(ReisDag(d, naam, anker[0], anker[1], (wek_thuis, wek_thuis + timedelta(hours=3)),
+                                 (tmin - timedelta(hours=3), tmin + timedelta(hours=1)), opm))
             d += timedelta(days=1)
         uitleg = (
             f"Je bent maar {verblijf} dag(en) weg. Je klok verschuiven kost meer dagen dan je er bent, "
-            "en bij thuiskomst zou je opnieuw een jetlag krijgen. Daarom: blijf op thuistijd. "
-            "Hieronder staan je thuistijden omgerekend naar lokale tijd; doe wat haalbaar is."
+            "en bij thuiskomst zou je opnieuw een jetlag krijgen. Daarom: blijf zoveel mogelijk op je "
+            "thuisritme, met in elk geval 4 uur 'ankerslaap' in je thuis-nacht (Waterhouse e.a. 2007)."
         )
         return Reisplan(verschil, "op thuistijd blijven", uitleg, dagen)
 
     # --- Langer verblijf: klok verschuiven ---
-    richting, totaal, tempo = kies_strategie(verschil)
+    richting, totaal, tempo = kies_strategie(te_schuiven)
     teken = -1 if richting == "vervroegen" else 1  # in thuis-uren: vervroegen = eerder
     benodigd = math.ceil(totaal / tempo)
     voor = min(voorbereiden_dagen, max(0, benodigd - 1))
 
+    # Terugreis eerst bepalen, zodat heen- en terugplan niet over elkaar heen vallen.
+    voor_terug = 0
+    if met_terugreis and terug and verblijf and verblijf > KORTE_REIS_DAGEN:
+        voor_terug = min(voorbereiden_dagen, max(0, verblijf - 2))
+
     dagen = []
     bereikt = 0.0  # verschuiving die je klok aan het BEGIN van de dag al heeft
     d = vertrek - timedelta(days=voor)
-    laatste = terug - timedelta(days=1) if terug else vertrek + timedelta(days=benodigd + 1)
+    laatste = terug - timedelta(days=1 + voor_terug) if terug else vertrek + timedelta(days=benodigd + 1)
+    lokaal_bed = _moment(vertrek, klok.inslapen + 24, bestemming)  # je gewone bedtijd, op lokale klok
+    vorige_wek: Optional[datetime] = None  # geplande wektijd van vanochtend
     while d <= laatste:
         doel = min(totaal, bereikt + tempo)  # waar we vandaag naartoe werken
         naam, tz = plaats(d)
-        # Vandaag: opstaan volgens de klok van vandaag, slapen al richting het doel.
-        wek = _moment(d, klok.wakker + teken * bereikt, thuis_klok).astimezone(tz)
+        # Lichaamsklok: bedtijd vanavond (richting het doel) en wektijd morgenochtend.
         bed = _moment(d, klok.inslapen + 24 + teken * doel, thuis_klok).astimezone(tz)
+        wek = _moment(d + timedelta(days=1), klok.wakker + teken * doel, thuis_klok).astimezone(tz)
+        wek_vandaag = _moment(d, klok.wakker + teken * bereikt, thuis_klok).astimezone(tz)
+        if vorige_wek is not None and d > vertrek:
+            wek_vandaag = vorige_wek.astimezone(tz)  # op de bestemming: je lokale wektijd
         tmin = _moment(d, klok.midslaap + TEMP_MIN_NA_MIDSLAAP + teken * bereikt, thuis_klok).astimezone(tz)
         opm: list[str] = []
+        op_bestemming = tz is bestemming and d >= vertrek
+        if op_bestemming:
+            # Slapen in de lokale nacht waar het kan (praktischer, en helpt mee).
+            gewoon = bed.replace(hour=lokaal_bed.hour, minute=lokaal_bed.minute)
+            if gewoon < bed - timedelta(hours=12):
+                gewoon += timedelta(days=1)
+            elif gewoon > bed + timedelta(hours=12):
+                gewoon -= timedelta(days=1)
+            if richting == "verlaten":
+                # Westwaarts: later opblijven gaat makkelijk; niet vóór 21:30 lokaal naar bed.
+                bed = max(bed, gewoon - timedelta(minutes=90))
+            else:
+                # Oostwaarts: hooguit een uur eerder dan je lichaamsklok wil, en niet later dan nodig.
+                bed = max(gewoon, bed - timedelta(hours=1)) if bed > gewoon else bed
+            wek = bed + timedelta(hours=slaapduur)
         if richting == "vervroegen":
-            begin = max(wek, tmin)
+            begin = max(wek_vandaag, tmin)
             zoek = (begin, begin + timedelta(hours=LICHT_OCHTEND_U))
             vermijd = (bed - timedelta(hours=3), bed)
-            opm.append("Fel licht direct na het opstaan (buiten, of daglichtlamp); 's avonds gedimd licht.")
-            if wek < tmin:
-                opm.append(f"Ben je wakker voor {tmin:%H:%M}? Dan nog geen fel licht (dat verlaat je klok); "
-                           "pas daarna.")
+            opm.append(f"Licht zoeken: {_lichtsoort(zoek)}. 's Avonds gedimd licht.")
+            if wek_vandaag < tmin:
+                opm.append(f"Ben je wakker voor {tmin:%H:%M}? Dan nog geen fel licht (zonnebril/gedimd); "
+                           "dat zou je klok de verkeerde kant op duwen.")
         else:
             zoek = (bed - timedelta(hours=LICHT_AVOND_U), bed)
-            vermijd = (wek, max(wek, tmin) + timedelta(hours=2))
-            opm.append("Fel licht in de late middag en avond; 's ochtends de eerste uren geen fel licht "
-                       "(zonnebril buiten).")
+            vermijd = (wek_vandaag, max(wek_vandaag, tmin) + timedelta(hours=2))
+            opm.append(f"Licht zoeken in de late middag/avond: {_lichtsoort(zoek)}. "
+                       "'s Ochtends de eerste uren geen fel licht (zonnebril buiten).")
+            if op_bestemming:
+                opm.append("Word je erg vroeg wakker? Blijf dan in het donker liggen of houd het licht gedimd.")
         if d < vertrek:
-            opm.append("Thuis voorbereiden: begin al met schuiven.")
+            opm.append(f"Voorbereiden ({naam}): begin al met schuiven.")
         elif d == vertrek:
             opm.append("Reisdag: slaap in het vliegtuig alleen in je nieuwe slaapvenster; oogmasker en oordoppen. "
-                       "Bij aankomst gelden de lichttijden hierboven (lokale tijd).")
+                       "Bij aankomst gelden de tijden hierboven (lokale tijd).")
         if doel >= totaal:
             opm.append("Klaar: je klok loopt nu (vrijwel) op lokale tijd. Gewoon ochtendlicht nemen.")
         dagen.append(ReisDag(d, naam, bed, wek, zoek, vermijd, opm))
+        vorige_wek = wek
         bereikt = doel
         d += timedelta(days=1)
         if bereikt >= totaal and d > vertrek + timedelta(days=1):
             break
+    bereikt_terug = bereikt
 
     uitleg = (
         f"Tijdsverschil {verschil:+.1f} uur. Strategie: je klok {totaal:.1f} uur {richting} "
         f"(max ~{tempo:g} uur per dag), dus ongeveer {benodigd} dagen"
-        + (f", waarvan {voor} al thuis voor vertrek." if voor else ".")
-        + (" Later schuiven is hier sneller dan vroeger." if verschil > 0 and richting == "verlaten" else "")
-        + " De lichttijden zijn het belangrijkst; slaaptijden mag je iets ruimer nemen."
+        + (f", waarvan {voor} al voor vertrek." if voor else ".")
+        + (" Later schuiven is hier sneller dan vroeger." if te_schuiven > 0 and richting == "verlaten" else "")
+        + " De lichttijden zijn het belangrijkst. Slaap op je bestemming zoveel mogelijk in de lokale nacht."
     )
     plan = Reisplan(verschil, f"klok {richting}", uitleg, dagen)
 
-    if met_terugreis and terug and verblijf and verblijf > KORTE_REIS_DAGEN:
-        # Na het verblijf loopt je klok op lokale tijd: zelfde gewoonte, maar in de tijdzone van de bestemming.
+    if voor_terug or (met_terugreis and terug and verblijf and verblijf > KORTE_REIS_DAGEN):
+        # Hoe ver is je klok bij vertrek naar huis echt verschoven? (= wat het heenplan haalde)
+        klok_daar = _verschoven(klok, teken * bereikt_terug + verschil)  # in lokale uren van de bestemming
         plan.terugreis = maak_reisplan(
-            klok, bestemming, thuis, terug, None, voorbereiden_dagen,
+            klok_daar, bestemming, thuis, terug, None, voorbereiden_dagen,
             bestemming_naam=thuis_naam, thuis_naam=bestemming_naam, met_terugreis=False,
+            verschil_override=teken * bereikt_terug,
         )
-        if verblijf < benodigd:
-            plan.uitleg += (" Let op: je bent korter weg dan het schuiven duurt; je klok is bij vertrek naar huis "
-                            "nog niet helemaal om, dus de terugreis gaat in werkelijkheid sneller.")
+        if bereikt_terug < totaal:
+            plan.uitleg += (f" Je bent korter weg dan het schuiven duurt: je klok is bij vertrek naar huis "
+                            f"ongeveer {bereikt_terug:.0f} van de {totaal:.0f} uur verschoven; het terugplan houdt daar "
+                            "rekening mee.")
     if terug:
         later = tijdsverschil(thuis, bestemming, _moment(terug, 12, thuis))
         if abs(later - verschil) >= 0.5:

@@ -19,7 +19,7 @@ Idee
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from .agenda import Verplichting
@@ -61,7 +61,9 @@ def maak_wekplan(
         if v is None:
             nodig.append(None)
         else:
-            nodig.append(v.start.hour + v.start.minute / 60 - voorbereiding_min / 60)
+            # Uren na middernacht van díe dag (ook als de afspraak na middernacht valt).
+            middernacht = datetime(d.year, d.month, d.day, tzinfo=v.start.tzinfo)
+            nodig.append((v.start - middernacht).total_seconds() / 3600 - voorbereiding_min / 60)
 
     # Achteruit: op tijd beginnen met vervroegen voor een vroege verplichting.
     plan = [natuurlijk] * len(datums)

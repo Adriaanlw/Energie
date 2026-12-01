@@ -191,6 +191,10 @@ class KnikDetector:
         self.bewaar_s = bewaar_s
         self.knikken: deque[float] = deque()
         self._houding = RollendVenster(mediaan_venster_s)
+        # Lange termijn (15 min, 1 waarde per seconde): je gewone "naar het scherm kijken"-houding.
+        self._houding_lang = RollendVenster(15 * 60)
+        self._lang_t = -1e9
+        self._lang_mediaan: Optional[float] = None
         self._mediaan: Optional[float] = None
         self._mediaan_t = -1e9
         self._uitslag_sinds: Optional[float] = None
@@ -206,6 +210,11 @@ class KnikDetector:
             return gebeurtenissen
 
         self._houding.voeg_toe(t, pitch)
+        if t - self._lang_t >= 1.0:
+            self._lang_t = t
+            self._houding_lang.voeg_toe(t, pitch)
+            if len(self._houding_lang) % 10 == 0 or self._lang_mediaan is None:
+                self._lang_mediaan = self._houding_lang.mediaan()
         if t - self._mediaan_t >= 0.5:
             self._mediaan = self._houding.mediaan()
             self._mediaan_t = t
@@ -233,5 +242,10 @@ class KnikDetector:
 
     @property
     def houding(self) -> Optional[float]:
-        """Je gewone hoofdhouding (mediaan pitch van de laatste 30 s), of None."""
+        """Je gewone hoofdhouding: mediaan over het laatste kwartier (of 30 s in het begin), of None.
+
+        Een lange termijn, zodat een minuut naar je telefoon kijken je 'gewone' houding niet verschuift.
+        """
+        if self._houding_lang.duur() >= 60 and self._lang_mediaan is not None:
+            return self._lang_mediaan
         return self._mediaan if self._houding.duur() >= 5.0 else None

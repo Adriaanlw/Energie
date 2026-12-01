@@ -53,7 +53,14 @@ Je hebt een internetverbinding nodig. Verder hoef je niets vooraf te installeren
      één keer om toestemming.
 
 Het bolletje start voortaan vanzelf bij het inloggen. Heb je op **Stoppen** geklikt? Open dan
-**Energie** via Spotlight (⌘ + spatie, typ "Energie").
+**Energie** via Spotlight (⌘ + spatie, typ "Energie"), of wacht tot je de volgende keer inlogt.
+
+Meldingen die je tijdens de installatie kunt zien, en wat je doet:
+* "Terminal wil toegang tot je Downloads-map": **OK**.
+* "Achtergrondonderdeel toegevoegd": dat is Energie die vanzelf start. **Laat het aan staan.**
+* "Energie wil toegang tot de camera" / "tot je agenda": **Sta toe**.
+* Eventueel "Energie wil toegang tot bestanden in iCloud Drive" (om je slaapgegevens te lezen):
+  **Sta toe**.
 
 ### Health Auto Export instellen (op je iPhone)
 
@@ -64,8 +71,9 @@ versie iets verschillen.
 1. Open Health Auto Export → **Automations** → nieuwe automatisering → bestemming **iCloud Drive**.
 2. Kies als gegevens: **Sleep Analysis**, **Time in Daylight**, **Apple Exercise Time**,
    **Step Count** en **Heart Rate**.
-3. Formaat **JSON**. Zet de **samenvatting (aggregatie) per uur of per minuut**, niet per dag. Aan
-   de hartslag per uur ziet het programma of je je horloge die dag droeg.
+3. Formaat **JSON**. Zet de **samenvatting (aggregatie) per uur** (niet per dag, en liever niet per
+   minuut: dan worden de bestanden erg groot). Aan de hartslag per uur ziet het programma of je je
+   horloge die dag droeg.
 4. Periode: **de afgelopen 7 dagen**, elke dag. Dubbele gegevens worden er vanzelf uitgefilterd.
 
 Geen Health Auto Export? Exporteer dan in de Gezondheid-app → je profielfoto → **Exporteer alle
@@ -84,6 +92,10 @@ camera gebruiken. Pauzeer voor een videogesprek met `energie pauze 60`.
 
 Niets. Kijk af en toe naar het bolletje en lees de meldingen. Wil je de voorspelling sneller
 persoonlijk maken, kies dan een paar keer per week in het menu **Hoe slaperig voel ik me?**.
+
+Wil je objectief weten hoe scherp je bent? Doe af en toe de **Reactietest (3 minuten)** uit het
+menu. Bij chronisch te weinig slaap voel je je vaak niet slaperig, maar reageer je wel trager;
+deze test laat dat zien.
 
 Je krijgt meldingen voor:
 
@@ -111,7 +123,7 @@ energiecurve, je fasen, het licht- en slaapadvies en je planning. In Terminal ka
 | `energieplanner voel 4` | aangeven hoe slaperig je je voelt (1-9), net als in het menu |
 | `energieplanner kalibreer` | nu meteen persoonlijk maken (gebeurt ook vanzelf elke week) |
 | `energie pauze 30` / `energie hervat` / `energie status` | de achtergronddienst besturen |
-| `vermoeidheidsmonitor` | venster met camerabeeld en alle metingen |
+| `vermoeidheidsmonitor` | venster met camerabeeld en alle metingen (vraagt de eerste keer cameratoegang voor Terminal) |
 
 ---
 
@@ -132,6 +144,16 @@ energiecurve, je fasen, het licht- en slaapadvies en je planning. In Terminal ka
 Meer uitleg en de wetenschap erachter:
 * [docs/energieplanner.md](docs/energieplanner.md): het model, chronotype, slaapschuld, licht, jetlag en de bronnen
 * [docs/vermoeidheidsmonitor.md](docs/vermoeidheidsmonitor.md): hoe de camera slaperigheid meet
+
+### Verwijderen
+
+```bash
+~/Library/Application\ Support/Energie/venv/bin/energie autostart uit
+```
+Gooi daarna weg: `~/Applications/Energie.app` en de mappen `Energie`, `Energieplanner` en
+`Vermoeidheidsmonitor` in `~/Library/Application Support`.
+
+---
 
 ## Privacy
 

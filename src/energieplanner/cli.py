@@ -14,6 +14,7 @@ from .advies import scenario_eerder_op, scenario_later_naar_bed
 from .chronotype import tijd_tekst
 from .dag import Dagvoorspelling, analyse_nu
 from .dagen import beste_slaapduur, dagoverzicht, herstel_advies, slaapschuld, verbanden
+from .dienst import PLAN_DAGEN as PLAN_MAX
 from .dienst import Context, adviezen, bouw_context, dagvoorspelling, huidige_voorspelling
 from .kalibratie import (
     kalibreer,
@@ -73,7 +74,7 @@ def grafiek(v: Dagvoorspelling, nu: Optional[datetime] = None, breedte: int = 64
 
 def _nu(args, tz) -> datetime:
     if getattr(args, "tijd", None):
-        d = args.datum or date.today()
+        d = args.datum or datetime.now(tz).date()
         return datetime.combine(d, args.tijd, tz)
     return datetime.now(tz)
 
@@ -83,6 +84,19 @@ def _tijd_arg(s: str):
         return datetime.strptime(s.strip(), "%H:%M").time()
     except ValueError:
         raise argparse.ArgumentTypeError(f"ongeldige tijd '{s}', gebruik UU:MM, bijv. 14:30") from None
+
+
+def _tussen(laag, hoog, soort=int):
+    def lees(s: str):
+        try:
+            x = soort(s)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"'{s}' is geen getal") from None
+        if not laag <= x <= hoog:
+            raise argparse.ArgumentTypeError(f"kies een waarde tussen {laag} en {hoog}")
+        return x
+
+    return lees
 
 
 def _datum_arg(s: str) -> date:
@@ -103,22 +117,30 @@ def opdracht_vandaag(ctx: Context, args, alleen_nu: bool = False) -> int:
     dag = v.datum
     metingen = lees_monitor(_monitor_map(inst), inst.tz, vanaf=dag)
     zelf = lees_zelfinschattingen(ctx.map, inst.tz)
-    live = v.wakker <= nu <= v.bedtijd + timedelta(hours=2)
+    live = nu >= v.wakker
     corr = live_correctie(metingen, v.curve.kss_op, nu, zelf) if live else None
     n = analyse_nu(v, nu, corr or 0.0)
     _waarschuwingen(ctx)
 
     if live:
         k = int(round(n.kss))
-        print(f"Nu ({nu:%H:%M}): {n.niveau}, KSS ~{n.kss:.1f} ({KSS_OMSCHRIJVING[k]})")
+        if nu > v.bedtijd:
+            print(f"Het is na je bedtijd ({v.bedtijd:%H:%M}). Ben je nog niet gaan slapen, dan ben je nu "
+                  f"{n.niveau} (KSS ~{n.kss:.1f}: {KSS_OMSCHRIJVING[k]}).")
+        else:
+            print(f"Nu ({nu:%H:%M}): {n.niveau}, KSS ~{n.kss:.1f} ({KSS_OMSCHRIJVING[k]})")
         if n.fase:
             print(f"Fase: {n.fase.naam} (nog {_duur(n.fase_resterend)}, tot {n.fase.tot:%H:%M})")
             print(f"      {n.fase.uitleg}")
-        if n.alert_tot:
+        if n.alert_vanaf:
+            print(f"Je bent net wakker; alert vanaf ongeveer {n.alert_vanaf:%H:%M}.")
+        elif n.alert_tot:
             verw, vroeg, laat = n.alert_tot
             print(f"Alert tot ongeveer {verw:%H:%M}  (tussen {vroeg:%H:%M} en {laat:%H:%M})")
         elif n.kss < 5 and nu < v.bedtijd:
             print(f"Alert tot je bedtijd (~{v.bedtijd:%H:%M}).")
+        if n.kss >= 7:
+            print("Let op: rijd nu liever geen auto; je reactievermogen is merkbaar verminderd.")
         if n.slaperig_vanaf:
             verw, vroeg, laat = n.slaperig_vanaf
             print(f"Erg slaperig vanaf ongeveer {verw:%H:%M}  (tussen {vroeg:%H:%M} en {laat:%H:%M})")
@@ -126,9 +148,11 @@ def opdracht_vandaag(ctx: Context, args, alleen_nu: bool = False) -> int:
             richting = "slaperiger" if corr > 0 else "alerter"
             print(f"Je bent nu {richting} dan voorspeld ({corr:+.1f} KSS, gemeten of zelf aangegeven); "
                   "de voorspelling is daarop aangepast.")
-        print("Tussendoor kun je elke 1 à 2 uur een kort dipje voelen; dat is normaal en niet te voorspellen.")
-    elif nu > v.bedtijd:
-        print(f"Het is na je bedtijd ({v.bedtijd:%H:%M}). Dim het licht en ga slapen.")
+        if nu > v.bedtijd:
+            print("Dim het licht en ga slapen. (Al geslapen en vroeg wakker? Dan geldt dit niet; je slaap van "
+                  "vannacht wordt meegenomen zodra je horloge hem heeft doorgegeven.)")
+        else:
+            print("Tussendoor kun je elke 1 à 2 uur een kort dipje voelen; dat is normaal en niet te voorspellen.")
     if alleen_nu:
         return 0
 
@@ -167,7 +191,7 @@ def opdracht_planning(ctx: Context, args) -> int:
 
 def opdracht_advies(ctx: Context, args) -> int:
     inst = ctx.inst
-    d = args.datum or date.today()
+    d = args.datum or datetime.now(inst.tz).date()
     z = zon(d, inst.breedte, inst.lengte, inst.tz)
     _waarschuwingen(ctx)
     print(f"Advies voor {d:%d-%m-%Y} in {inst.plaats}")
@@ -186,10 +210,21 @@ def opdracht_advies(ctx: Context, args) -> int:
 
 def opdracht_dagen(ctx: Context, args) -> int:
     inst = ctx.inst
-    vandaag = date.today()
+    vandaag = datetime.now(inst.tz).date()
     metingen = lees_monitor(_monitor_map(inst), inst.tz, vanaf=vandaag - timedelta(days=args.dagen))
     rijen = dagoverzicht(ctx.episodes, ctx.totalen, metingen, ctx.slaapbehoefte_u, vandaag, args.dagen)
-    print("Dag       Slaap  Bed    Schuld  Daglicht  Sport*  Horloge  KSS overdag (camera)")
+    try:
+        from vermoeidheidsmonitor.pvt import lees_pvt
+
+        per_dag: dict = {}
+        for t, u in lees_pvt():
+            per_dag.setdefault(t.astimezone(inst.tz).date(), []).append(u["missers"])
+        for r in rijen:
+            if r.datum in per_dag:
+                r.pvt_missers = sum(per_dag[r.datum]) / len(per_dag[r.datum])
+    except Exception:
+        pass
+    print("Dag       Slaap  Bed    Schuld  Daglicht  Sport*  Horloge  KSS (camera)  Reactietest")
 
     def f(x, fmt, leeg="  -  "):
         return leeg if x is None else format(x, fmt)
@@ -198,7 +233,8 @@ def opdracht_dagen(ctx: Context, args) -> int:
         print(f"{DAGNAMEN[r.datum.weekday()]} {r.datum:%d-%m}  {f(r.slaap_u, '4.1f', '  - ')}u  "
               f"{_uu(r.inslapen)}  {f(r.schuld_u, '4.1f', '  - ')}u  {f(r.daglicht_min, '5.0f')}min "
               f"{f(r.sport_min, '4.0f', '  - ')}min  {f(r.draaguren, '3.0f', ' - ')}u     "
-              f"{f(r.kss_gemeten, '4.1f', '  - ')}")
+              f"{f(r.kss_gemeten, '4.1f', '  - ')}          "
+              f"{'-' if r.pvt_missers is None else f'{r.pvt_missers:.0f} missers'}")
     print("* sport van de dag ervoor. '-' = onbekend (horloge niet of maar kort om); telt niet mee.\n")
     vb = verbanden(rijen)
     if not vb:
@@ -254,11 +290,11 @@ def _zoek_tijdzone(naam: str) -> ZoneInfo:
 
 def opdracht_reis(ctx: Context, args) -> int:
     bestemming = _zoek_tijdzone(args.naar)
+    if args.terug and args.terug <= args.vertrek:
+        raise SystemExit("De terugreis moet na het vertrek liggen.")
     plan = maak_reisplan(
         ctx.klok, ctx.inst.tz, bestemming, args.vertrek, args.terug, args.voorbereiden, bestemming_naam=args.naar
     )
-    if args.terug and args.terug <= args.vertrek:
-        raise SystemExit("De terugreis moet na het vertrek liggen.")
     _print_reisplan(f"Reis naar {args.naar} ({bestemming.key})", plan)
     if plan.terugreis:
         _print_reisplan("\nTerugreis naar huis", plan.terugreis)
@@ -299,7 +335,7 @@ def opdracht_kalibreer(ctx: Context, args) -> int:
     res = kalibreer(ctx.episodes, metingen, inst.tz, ctx.params, lees_zelfinschattingen(ctx.map, inst.tz))
     print(res.melding)
     if res.kalibratie:
-        inst.kalibratie = res.kalibratie.__dict__.copy()
+        inst.kalibratie = {**res.kalibratie.__dict__, "datum": datetime.now().isoformat(timespec="seconds")}
         cfg.opslaan(inst, ctx.map)
         print("Opgeslagen.")
     return 0
@@ -333,12 +369,16 @@ def _instellen(inst: cfg.Instellingen, map_: Path, args) -> int:
     if args.kalenders:
         inst.agenda_kalenders = [k.strip() for k in args.kalenders.split(",") if k.strip()]
     if args.voorbereiding is not None:
+        if not 0 <= args.voorbereiding <= 240:
+            raise ValueError("voorbereidingstijd tussen 0 en 240 minuten")
         inst.voorbereiding_min = args.voorbereiding
     if args.wektijd:
         if args.wektijd == "geen":
             inst.wektijd = None
         else:
-            cfg.uur_uit_tekst(args.wektijd)
+            u = cfg.uur_uit_tekst(args.wektijd)
+            if not 3 <= u <= 15:
+                raise ValueError("een wektijd tussen 03:00 en 15:00, bijv. 07:30")
             inst.wektijd = args.wektijd
     if args.slaapbehoefte is not None:
         if not 4 <= args.slaapbehoefte <= 12:
@@ -354,8 +394,12 @@ def _instellen(inst: cfg.Instellingen, map_: Path, args) -> int:
     if args.plaats:
         inst.plaats = args.plaats
     if args.breedte is not None:
+        if not -90 <= args.breedte <= 90:
+            raise ValueError("breedtegraad tussen -90 en 90")
         inst.breedte = args.breedte
     if args.lengte is not None:
+        if not -180 <= args.lengte <= 180:
+            raise ValueError("lengtegraad tussen -180 en 180")
         inst.lengte = args.lengte
     if args.tijdzone:
         try:
@@ -387,21 +431,21 @@ def maak_parser() -> argparse.ArgumentParser:
         s.add_argument("--datum", type=datum)
         s.add_argument("--tijd", type=_tijd_arg, help="doe alsof het nu deze tijd is (UU:MM)")
     s = sub.add_parser("planning", help="wektijden voor de komende weken (met je agenda)")
-    s.add_argument("--dagen", type=int, default=14)
+    s.add_argument("--dagen", type=_tussen(1, PLAN_MAX), default=14)
     s = sub.add_parser("advies", help="slaap- en lichtadvies")
     s.add_argument("--datum", type=datum)
     s = sub.add_parser("dagen", help="dagen vergelijken en verbanden zoeken")
-    s.add_argument("--dagen", type=int, default=28)
+    s.add_argument("--dagen", type=_tussen(1, 365), default=28)
     s = sub.add_parser("scenario", help="later naar bed of eerder op")
     s.add_argument("soort", choices=["later", "eerder"])
-    s.add_argument("uren", type=float)
-    s.add_argument("--dagen", type=int, default=1)
+    s.add_argument("uren", type=_tussen(0.25, 6, float), help="hoeveel uur later/eerder (0,25-6)")
+    s.add_argument("--dagen", type=_tussen(1, 30), default=1)
     sub.add_parser("chronotype", help="ben je een ochtend- of avondmens?")
     s = sub.add_parser("reis", help="plan tegen jetlag")
     s.add_argument("--naar", required=True, help="plaats of tijdzone, bijv. New_York of Asia/Tokyo")
     s.add_argument("--vertrek", type=datum, required=True)
     s.add_argument("--terug", type=datum)
-    s.add_argument("--voorbereiden", type=int, default=2, help="dagen vooraf al schuiven (standaard 2)")
+    s.add_argument("--voorbereiden", type=_tussen(0, 3), default=2, help="dagen vooraf al schuiven (0-3, standaard 2)")
     sub.add_parser("kalibreer", help="model persoonlijk maken met camera en eigen inschattingen")
     s = sub.add_parser("voel", help="geef aan hoe slaperig je je nu voelt (KSS 1-9)")
     s.add_argument("kss", type=int, choices=range(1, 10), metavar="KSS",

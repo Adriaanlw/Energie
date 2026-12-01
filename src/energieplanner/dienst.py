@@ -81,12 +81,8 @@ def bouw_context(inst: cfg.Instellingen, map_: Path, vandaag: Optional[date] = N
 
     if inst.slaapbehoefte_u:
         behoefte, bron_tekst = inst.slaapbehoefte_u, "ingesteld"
-    elif ct and ct.vrije_nachten >= 4:
-        # MCTQ: de langere slaap op vrije dagen is deels inhaalslaap; je behoefte schatten
-        # we met het weekgemiddelde (Roenneberg), begrensd tot 7-9 uur.
-        behoefte, bron_tekst = max(7.0, min(9.0, ct.sd_gemiddeld)), "geschat uit je weekgemiddelde"
     else:
-        behoefte, bron_tekst = 8.0, "standaard (nog niet genoeg gegevens)"
+        behoefte, bron_tekst = schat_slaapbehoefte(episodes, vrije_data, tuple(inst.vrije_dagen))
 
     if inst.wektijd:
         natuurlijk = cfg.uur_uit_tekst(inst.wektijd)
@@ -100,8 +96,8 @@ def bouw_context(inst: cfg.Instellingen, map_: Path, vandaag: Optional[date] = N
         if werk_wek is not None:
             for i in range(PLAN_DAGEN):
                 d = vandaag + timedelta(days=i)
-                if d.weekday() not in inst.vrije_dagen:
-                    start = datetime.combine(d, datetime.min.time(), inst.tz) + timedelta(
+                if d.weekday() not in inst.vrije_dagen and d not in verplicht:
+                    start = datetime(d.year, d.month, d.day, tzinfo=inst.tz) + timedelta(
                         hours=werk_wek, minutes=inst.voorbereiding_min
                     )
                     verplicht[d] = Verplichting(start, "werkdag zoals gewoonlijk (geen agenda gekoppeld)")
@@ -116,6 +112,37 @@ def bouw_context(inst: cfg.Instellingen, map_: Path, vandaag: Optional[date] = N
         huidige_wektijd=klok.wakker if klok.nachten else None,
     )
     return Context(inst, map_, episodes, totalen, verpl, fout, ct, klok, behoefte, bron_tekst, plan)
+
+
+def schat_slaapbehoefte(
+    episodes: list[Episode], vrije_data: Optional[set[date]], vrije_dagen: tuple[int, ...]
+) -> tuple[float, str]:
+    """Slaapbehoefte: standaard 8 uur (aanbeveling voor volwassenen: 7-9 uur).
+
+    Wat je gewoonlijk slaapt is níet je behoefte (dan zou chronisch te kort slapen
+    nooit zichtbaar worden). Wel goed: hoeveel je slaapt als je meerdere vrije dagen
+    achter elkaar hebt (vakantie). Na de eerste 1-2 nachten is de inhaalslaap dan
+    voorbij en zie je je echte behoefte (Kitamura e.a. 2016).
+    """
+    per_dag = {d: e for d, e in hoofdslaap_per_dag(episodes).items() if not e.aangevuld}
+
+    def vrij(d: date) -> bool:
+        return d in vrije_data if vrije_data is not None else d.weekday() in vrije_dagen
+
+    duren = []
+    reeks: list[date] = []
+    for d in sorted(per_dag):
+        if vrij(d) and (not reeks or (d - reeks[-1]).days == 1):
+            reeks.append(d)
+        else:
+            reeks = [d] if vrij(d) else []
+        if len(reeks) >= 3:  # derde (en latere) vrije nacht op rij
+            duren.append(per_dag[d].duur_u)
+    if len(duren) >= 3:
+        from statistics import median
+
+        return max(7.0, min(9.0, median(duren))), f"geleerd uit {len(duren)} nachten in vrije periodes"
+    return 8.0, "standaard (aanbeveling 7-9 uur; wordt geleerd in je vakanties)"
 
 
 def gewone_werkdag_wektijd(episodes: list[Episode], vrije_dagen: tuple[int, ...]) -> Optional[float]:
@@ -142,12 +169,21 @@ def dagvoorspelling(ctx: Context, d: date) -> Dagvoorspelling:
     )
 
 
+def kies_actieve(voorspelling_voor, nu: datetime) -> Dagvoorspelling:
+    """De voorspelling die nu geldt: de laatste 'dag' waarvan je wektijd al voorbij is.
+
+    Na middernacht maar voor je wektijd is het nog 'gisteren'. Wie overdag slaapt
+    (bijv. 11:00-19:00) kan 's avonds al op de dag van morgen zitten.
+    """
+    for d in (nu.date() + timedelta(days=1), nu.date(), nu.date() - timedelta(days=1)):
+        v = voorspelling_voor(d)
+        if v.wakker <= nu:
+            return v
+    return voorspelling_voor(nu.date() - timedelta(days=1))
+
+
 def huidige_voorspelling(ctx: Context, nu: datetime) -> Dagvoorspelling:
-    """De voorspelling die nu geldt: na middernacht maar voor je wektijd is het nog 'gisteren'."""
-    vandaag = dagvoorspelling(ctx, nu.date())
-    if nu >= vandaag.wakker:
-        return vandaag
-    return dagvoorspelling(ctx, nu.date() - timedelta(days=1))
+    return kies_actieve(lambda d: dagvoorspelling(ctx, d), nu)
 
 
 def adviezen(ctx: Context, d: date) -> list[Advies]:
@@ -207,7 +243,9 @@ class Planner:
         self.map = map_ or cfg.data_map()
         self.inst = cfg.laad(self.map)
         self.ctx: Optional[Context] = None
-        self._voorspellingen: dict[date, Dagvoorspelling] = {}
+        # (context, voorspellingen) als één geheel: verversen vervangt beide in één keer.
+        self._cache: tuple[Optional[Context], dict[date, Dagvoorspelling]] = (None, {})
+        self._fout_tot = datetime.min
         self._verstuurd: set[str] = set()
         self._verstuurd_dag: Optional[date] = None
         self._bezig = threading.Lock()
@@ -218,7 +256,7 @@ class Planner:
 
     # -- verversen -----------------------------------------------------------
     def _moet_verversen(self, nu: datetime) -> bool:
-        if datetime.now() - self._laatste_poging < (FOUT_WACHT if self.ctx is None else timedelta(minutes=1)):
+        if datetime.now() < self._fout_tot or datetime.now() - self._laatste_poging < timedelta(minutes=1):
             return False
         if self.ctx is None or self._ctx_dag != nu.date():
             return True
@@ -232,19 +270,21 @@ class Planner:
             pad = cfg.pad(self.map)
             self._instellingen_mtime = pad.stat().st_mtime if pad.exists() else 0.0
             self.inst = cfg.laad(self.map)
-            versie = _bron_versie(self.inst, self.map)
+            # Versie = slaapbestanden + instellingen: verandert een van beide, dan opnieuw opbouwen.
+            versie = (_bron_versie(self.inst, self.map), self._instellingen_mtime)
             if self.ctx is not None and versie == self._versie and self._ctx_dag == nu.date() and not (
                 datetime.now() - self.ctx.gemaakt > timedelta(hours=6)
             ):
                 self.ctx.gemaakt = datetime.now()  # niets nieuws
                 return
             ctx = bouw_context(self.inst, self.map, nu.date())
-            self._voorspellingen = {}
+            self._cache = (ctx, {})
             self.ctx = ctx
             self._versie = versie
             self._ctx_dag = nu.date()
         except Exception as e:  # nooit de dienst laten vallen op slechte gegevens
             print(f"Planner kon niet verversen: {e}", file=sys.stderr)
+            self._fout_tot = datetime.now() + FOUT_WACHT  # niet elke minuut opnieuw proberen
 
     def ververs(self, nu: datetime, wacht: bool = False) -> None:
         """Start een verversing op de achtergrond (of wacht erop met wacht=True)."""
@@ -266,14 +306,10 @@ class Planner:
             threading.Thread(target=werk, daemon=True).start()
 
     def _voorspelling(self, nu: datetime) -> Optional[Dagvoorspelling]:
-        ctx = self.ctx
+        ctx, cache = self._cache
         if ctx is None:
             return None
-        for d in (nu.date(), nu.date() - timedelta(days=1)):
-            if d not in self._voorspellingen:
-                self._voorspellingen[d] = dagvoorspelling(ctx, d)
-        vandaag = self._voorspellingen[nu.date()]
-        return vandaag if nu >= vandaag.wakker else self._voorspellingen[nu.date() - timedelta(days=1)]
+        return kies_actieve(lambda d: cache[d] if d in cache else cache.setdefault(d, dagvoorspelling(ctx, d)), nu)
 
     # -- status --------------------------------------------------------------
     def status(self, nu: datetime, gemeten: list[tuple[datetime, float]], gemeten_nu: Optional[float]) -> dict:

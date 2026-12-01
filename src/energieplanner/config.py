@@ -99,3 +99,19 @@ def uur_uit_tekst(tekst: str) -> float:
     if not 0 <= waarde < 24 or not 0 <= int(m) < 60:
         raise ValueError(f"ongeldige tijd '{tekst}', gebruik UU:MM, bijv. 07:30")
     return waarde - 24 if waarde >= 18 else waarde
+
+
+_SLOT = __import__("threading").Lock()
+
+
+def wijzig(aanpassing, map_: Optional[Path] = None) -> Instellingen:
+    """Instellingen veilig aanpassen: laden, aanpassen en opslaan in één keer.
+
+    Zo kan een wijziging uit het menu nooit worden overschreven door de
+    wekelijkse kalibratie die tegelijk op de achtergrond loopt (en andersom).
+    """
+    with _SLOT:
+        inst = laad(map_)
+        aanpassing(inst)
+        opslaan(inst, map_)
+        return inst

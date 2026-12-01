@@ -50,15 +50,56 @@ def _tijd(t) -> str:
 
 
 def _log_draaien(pad: Path) -> None:
-    """Houdt het logbestand klein (de dienst draait wekenlang)."""
+    """Houdt het logbestand klein (de dienst draait wekenlang). Niets doen in een terminal."""
+    if sys.__stdout__ is not None and sys.__stdout__.isatty():
+        return
     try:
         if pad.exists() and pad.stat().st_size > LOG_MAX:
-            oud = pad.with_suffix(".log.1")
-            pad.replace(oud)
+            pad.replace(pad.with_suffix(".log.1"))
+            oud = sys.stdout
             f = open(pad, "a", buffering=1, encoding="utf-8")
             sys.stdout = sys.stderr = f
+            if oud not in (None, sys.__stdout__, sys.__stderr__):
+                try:
+                    oud.close()
+                except OSError:
+                    pass
     except OSError:
         pass
+
+
+def _op_batterij() -> bool:
+    if sys.platform != "darwin":
+        return False
+    try:
+        uit = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
+        return "Battery Power" in uit
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _seconden_sinds_invoer() -> Optional[float]:
+    """Seconden sinds de laatste toets of muisbeweging (Mac), of None als onbekend."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        import Quartz  # type: ignore
+
+        return float(
+            Quartz.CGEventSourceSecondsSinceLastEventType(
+                Quartz.kCGEventSourceStateCombinedSessionState, Quartz.kCGAnyInputEventType
+            )
+        )
+    except Exception:
+        pass
+    try:
+        uit = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True, text=True, timeout=5).stdout
+        for regel in uit.splitlines():
+            if "HIDIdleTime" in regel:
+                return int(regel.split("=")[-1].strip()) / 1e9
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
 
 
 class Dienst:
@@ -70,6 +111,8 @@ class Dienst:
         self.map = map_
         self.melder = Melder(inst.melding_moe_pauze_s, inst.melding_lang_dicht_pauze_s, geluid=True)
         self.lus = Meetlus(map_, inst, camera=0, max_fps=15.0, melder=self.melder, rusten_als_weg=True)
+        if sys.platform == "darwin":
+            self.lus.seconden_sinds_invoer = _seconden_sinds_invoer
         self.stop_event = threading.Event()
         self.status: dict = {}
         self.planner = None
@@ -109,7 +152,9 @@ class Dienst:
         nu = self._nu()
         status = {
             "tijd": nu.isoformat(timespec="seconds"),
-            "gepauzeerd": self.lus.gepauzeerd,
+            "gepauzeerd": self.lus.camera_uit,
+            "wacht_op_camera": _camera_status() == 0,
+            "fps": round(self.lus.fps, 1) if self.lus.fps else None,
             "rust": self.lus.rust,
             "camera_fout": self.lus.camera_fout,
             "monitor_status": t.status if t else None,
@@ -156,10 +201,10 @@ class Dienst:
         if not inst.slaapbron:
             from energieplanner.bronnen import zoek_health_auto_export
 
-            gevonden = zoek_health_auto_export()
+            # Op de achtergrond alleen op de bekende plekken kijken (geen toestemmingsvragen).
+            gevonden = zoek_health_auto_export(alleen_bekend=True)
             if gevonden:
-                inst.slaapbron = str(gevonden)
-                cfg.opslaan(inst, self.planner.map)
+                cfg.wijzig(lambda i: setattr(i, "slaapbron", str(gevonden)), self.planner.map)
                 systeemmelding("Slaapgegevens gevonden", f"Ik gebruik voortaan: {gevonden.name}", False)
         laatst = inst.kalibratie.get("datum") if inst.kalibratie else None
         if laatst is None or datetime.now() - datetime.fromisoformat(laatst) >= KALIBREER_ELKE:
@@ -186,13 +231,14 @@ class Dienst:
         )
         print(res.melding, flush=True)
         if res.kalibratie is not None:
-            inst.kalibratie = {**res.kalibratie.__dict__, "datum": datetime.now().isoformat(timespec="seconds")}
-            cfg.opslaan(inst, self.planner.map)
+            nieuw = {**res.kalibratie.__dict__, "datum": datetime.now().isoformat(timespec="seconds")}
+            # Opnieuw laden vlak voor opslaan: tussentijdse wijzigingen uit het menu blijven behouden.
+            cfg.wijzig(lambda i: setattr(i, "kalibratie", nieuw), self.planner.map)
             systeemmelding("Je dagcurve is persoonlijker gemaakt",
                            "De voorspelling is aangepast aan jouw metingen van de afgelopen tijd.", False)
 
     def werk(self) -> None:
-        vorige_status = vorige_herinnering = vorige_log = 0.0
+        vorige_status = vorige_herinnering = vorige_log = vorige_batterij = 0.0
         vorige_auto = time.monotonic() - 23.5 * 3600  # eerste keer na ~30 min
         try:
             while not self.stop_event.is_set():
@@ -211,6 +257,10 @@ class Dienst:
                 if nu - vorige_herinnering >= 60:
                     vorige_herinnering = nu
                     self._herinneringen()
+                if nu - vorige_batterij >= 300:
+                    vorige_batterij = nu
+                    # Op batterij 10 beelden per seconde (zuiniger), aan de lader 15.
+                    self.lus.min_interval = 1 / 10 if _op_batterij() else 1 / 15
                 if nu - vorige_log >= 3600:
                     vorige_log = nu
                     _log_draaien(self.map / "achtergrond.log")
@@ -228,17 +278,28 @@ class Dienst:
 
 
 # ---------------------------------------------------------------------------
-def _vraag_camera_toegang() -> None:
-    """Vraag cameratoestemming op de hoofdthread (anders kan OpenCV er niet op wachten)."""
+def _camera_status() -> Optional[int]:
+    """0 = nog niet gevraagd, 1 = beperkt, 2 = geweigerd, 3 = toegestaan; None = onbekend."""
     if sys.platform != "darwin":
-        return
+        return None
     try:
         import AVFoundation  # type: ignore
-    except ImportError:
-        return
-    media = AVFoundation.AVMediaTypeVideo
-    if AVFoundation.AVCaptureDevice.authorizationStatusForMediaType_(media) == 0:  # nog niet gevraagd
-        AVFoundation.AVCaptureDevice.requestAccessForMediaType_completionHandler_(media, lambda ok: None)
+
+        return int(AVFoundation.AVCaptureDevice.authorizationStatusForMediaType_(AVFoundation.AVMediaTypeVideo))
+    except Exception:
+        return None
+
+
+def _vraag_camera_toegang() -> None:
+    """Vraag cameratoestemming op de hoofdthread (anders kan OpenCV er niet op wachten)."""
+    if _camera_status() == 0:
+        import AVFoundation  # type: ignore
+
+        AVFoundation.AVCaptureDevice.requestAccessForMediaType_completionHandler_(
+            AVFoundation.AVMediaTypeVideo, lambda ok: None
+        )
+    # OpenCV mag zelf niet om toestemming vragen (dat kan niet vanuit de meet-thread).
+    os.environ.setdefault("OPENCV_AVFOUNDATION_SKIP_AUTH", "1")
 
 
 def _menubalk(dienst: Dienst) -> bool:
@@ -259,6 +320,9 @@ def _menubalk(dienst: Dienst) -> bool:
     def planner_map() -> Path:
         return dienst.planner.map if dienst.planner else cfg.data_map()
 
+    def melding(titel: str, tekst: str) -> None:
+        threading.Thread(target=systeemmelding, args=(titel, tekst, False), daemon=True).start()
+
     def toon(item, tekst: str) -> None:
         item.title = tekst or " "
         try:
@@ -269,11 +333,13 @@ def _menubalk(dienst: Dienst) -> bool:
     class App(rumps.App):
         def __init__(self):
             super().__init__("Energie", title="○", quit_button=None)
+            # Elke regel een eigen naam: rumps gebruikt de titel als sleutel, en dubbele
+            # (lege) titels zouden anders stilletjes wegvallen.
             self.r_nu = rumps.MenuItem("Bezig met starten...")
-            self.r_fase = rumps.MenuItem("")
-            self.r_uitleg = rumps.MenuItem("")
-            self.r_alert = rumps.MenuItem("")
-            self.r_bed = rumps.MenuItem("")
+            self.r_fase = rumps.MenuItem("fase")
+            self.r_uitleg = rumps.MenuItem("uitleg")
+            self.r_alert = rumps.MenuItem("alert")
+            self.r_bed = rumps.MenuItem("bed")
             self.r_camera = rumps.MenuItem("Camera-toegang openen...", callback=self.camera_instellingen)
             voel = rumps.MenuItem("Hoe slaperig voel ik me?")
             for k in range(1, 10):
@@ -297,6 +363,7 @@ def _menubalk(dienst: Dienst) -> bool:
                 rumps.MenuItem("Hervat", callback=lambda _: dienst.lus.hervat()),
                 rumps.MenuItem("Ik ben nu uitgerust (opnieuw meten)", callback=lambda _: dienst.lus.herkalibreer()),
                 None,
+                rumps.MenuItem("Reactietest (3 minuten)...", callback=self.reactietest),
                 rumps.MenuItem("Dagoverzicht en advies...", callback=self.overzicht),
                 inst_menu,
                 rumps.MenuItem("Hoe werkt het?", callback=self.uitleg),
@@ -310,7 +377,7 @@ def _menubalk(dienst: Dienst) -> bool:
             def klik(_):
                 inst = cfg.laad(planner_map())
                 voeg_zelfinschatting_toe(planner_map(), datetime.now(inst.tz), k)
-                rumps.notification("Genoteerd", "", f"KSS {k}: {KSS_OMSCHRIJVING[k]}. Dank je!")
+                melding("Genoteerd", f"KSS {k}: {KSS_OMSCHRIJVING[k]}. Dank je!")
 
             return klik
 
@@ -324,7 +391,13 @@ def _menubalk(dienst: Dienst) -> bool:
                 return
             if s.get("gepauzeerd"):
                 self.title = "⏸"
-                toon(self.r_nu, "Gepauzeerd (camera vrij)")
+                toon(self.r_nu, "Gepauzeerd (camera uit)")
+            elif s.get("monitor_status") == "te donker" and s.get("bron") != "camera":
+                self.title = NIVEAU_STIP.get(s.get("niveau"), "○")
+                toon(self.r_nu, f"Te donker voor de camera; voorspeld: {s.get('niveau') or '-'}")
+            elif s.get("wacht_op_camera"):
+                self.title = "○"
+                toon(self.r_nu, "Wacht op toestemming voor de camera...")
             elif s.get("kss") is not None:
                 self.title = NIVEAU_STIP.get(s.get("niveau"), "○")
                 bron = "gemeten" if s.get("bron") == "camera" else "voorspeld"
@@ -343,7 +416,10 @@ def _menubalk(dienst: Dienst) -> bool:
                 alert = ""
             toon(self.r_alert, alert)
             toon(self.r_bed, f"Lichten uit vanavond ~{_tijd(s.get('bedtijd'))}" if s.get("bedtijd") else "")
-            toon(self.r_camera, "Camera-toegang openen..." if s.get("camera_fout") else "")
+            geweigerd = _camera_status() == 2
+            toon(self.r_camera, "Camera-toegang openen..." if geweigerd else "")
+            if s.get("camera_fout") and not geweigerd and s.get("kss") is None:
+                toon(self.r_nu, "Camera niet beschikbaar (laptop dicht of in gebruik?)")
             inst = dienst.planner.inst if dienst.planner else None
             self.r_herinner.state = 1 if (inst is None or inst.herinneringen) else 0
 
@@ -373,7 +449,7 @@ def _menubalk(dienst: Dienst) -> bool:
         def kies_slaap(self, _, uitleg: bool = False):
             from energieplanner.bronnen import kies_map_dialoog, zoek_health_auto_export
 
-            gevonden = zoek_health_auto_export()
+            gevonden = zoek_health_auto_export(max_seconden=10)
             if gevonden and rumps.alert(
                 "Slaapgegevens", f"Ik vond Health Auto Export-gegevens in:\n{gevonden}\n\nDeze gebruiken?",
                 ok="Ja", cancel="Andere map kiezen",
@@ -385,19 +461,15 @@ def _menubalk(dienst: Dienst) -> bool:
                                 "(in Finder: iCloud Drive > Health Auto Export), of de map met export.xml.")
                 kies = kies_map_dialoog("Kies de map met je slaapgegevens")
             if kies:
-                inst = cfg.laad(planner_map())
-                inst.slaapbron = str(kies)
-                cfg.opslaan(inst, planner_map())
-                rumps.notification("Slaapgegevens", "", f"Ingesteld: {kies}")
+                cfg.wijzig(lambda i: setattr(i, "slaapbron", str(kies)), planner_map())
+                melding("Slaapgegevens", f"Ingesteld: {kies}")
 
         def koppel_agenda(self, _):
             from energieplanner.agenda import agenda_toegang
 
-            ok = agenda_toegang(vragen=True)
+            ok = agenda_toegang(vragen=True, wacht_s=300)
             if ok:
-                inst = cfg.laad(planner_map())
-                inst.agenda = "mac"
-                cfg.opslaan(inst, planner_map())
+                cfg.wijzig(lambda i: setattr(i, "agenda", "mac"), planner_map())
                 rumps.alert("Agenda gekoppeld", "Ik gebruik je afspraken om je wektijd te plannen.")
             elif ok is False:
                 rumps.alert("Geen toegang", "Zet 'Energie' aan bij Systeeminstellingen > Privacy en beveiliging "
@@ -407,9 +479,7 @@ def _menubalk(dienst: Dienst) -> bool:
                 rumps.alert("Niet beschikbaar", "Apple Agenda kan op dit systeem niet worden gelezen.")
 
         def wissel_herinneringen(self, _):
-            inst = cfg.laad(planner_map())
-            inst.herinneringen = not inst.herinneringen
-            cfg.opslaan(inst, planner_map())
+            cfg.wijzig(lambda i: setattr(i, "herinneringen", not i.herinneringen), planner_map())
 
         def camera_instellingen(self, _):
             subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"])
@@ -428,16 +498,27 @@ def _menubalk(dienst: Dienst) -> bool:
 
             threading.Thread(target=maak, daemon=True).start()
 
+        def reactietest(self, _):
+            # Apart proces: het testvenster en de menubalk zitten elkaar dan niet in de weg.
+            subprocess.Popen([sys.executable, "-m", "vermoeidheidsmonitor.pvt"])
+
         def uitleg(self, _):
-            pad = Path(__file__).resolve().parents[2] / "README.md"
-            subprocess.Popen(["open", "-a", "TextEdit", str(pad)] if pad.exists() else ["open", data_map()])
+            pad = Path(__file__).resolve().parents[2] / "docs" / "hulp.txt"
+            subprocess.Popen(["open", "-a", "TextEdit", str(pad)] if pad.exists() else ["open", str(data_map())])
 
         def stoppen(self, _):
+            # Tot de volgende keer inloggen (of tot je Energie zelf weer opent): de
+            # herstart-controle van de LaunchAgent zetten we voor deze sessie uit.
+            agent = Path.home() / "Library" / "LaunchAgents" / f"{APP_ID}.plist"
+            subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}", str(agent)], capture_output=True)
             dienst.stop_event.set()
             rumps.quit_application()
 
     app = App()
-    _scherm_waarnemer(dienst)
+    try:
+        _scherm_waarnemer(dienst)
+    except Exception as e:  # nooit de hele dienst laten vallen op de schermwaarnemer
+        print(f"Schermwaarnemer niet beschikbaar: {e}", file=sys.stderr)
     try:  # geen 'Python'-icoon in het Dock
         import AppKit  # type: ignore
 
@@ -451,26 +532,32 @@ def _menubalk(dienst: Dienst) -> bool:
 def _scherm_waarnemer(dienst: Dienst) -> None:
     """Pauzeer de camera als het scherm vergrendeld is of slaapt; hervat daarna."""
     try:
-        import objc  # type: ignore
         from AppKit import NSWorkspace  # type: ignore
         from Foundation import NSDistributedNotificationCenter, NSObject  # type: ignore
     except ImportError:
         return
 
     class Waarnemer(NSObject):
+        # Vergrendeld en scherm-slaapt zijn aparte vlaggen, los van een pauze die je zelf zet.
         def vergrendeld_(self, _):
-            dienst.lus.pauzeer(None, "scherm")
+            dienst.lus.scherm_vergrendeld = True
 
         def ontgrendeld_(self, _):
-            dienst.lus.hervat(alleen_reden="scherm")
+            dienst.lus.scherm_vergrendeld = False
+
+        def slaapt_(self, _):
+            dienst.lus.scherm_slaapt = True
+
+        def wakker_(self, _):
+            dienst.lus.scherm_slaapt = False  # bij een vergrendelscherm blijft 'vergrendeld' staan
 
     w = Waarnemer.alloc().init()
     dc = NSDistributedNotificationCenter.defaultCenter()
-    dc.addObserver_selector_name_object_(w, objc.selector(w.vergrendeld_, signature=b"v@:@"), "com.apple.screenIsLocked", None)
-    dc.addObserver_selector_name_object_(w, objc.selector(w.ontgrendeld_, signature=b"v@:@"), "com.apple.screenIsUnlocked", None)
+    dc.addObserver_selector_name_object_(w, "vergrendeld:", "com.apple.screenIsLocked", None)
+    dc.addObserver_selector_name_object_(w, "ontgrendeld:", "com.apple.screenIsUnlocked", None)
     wc = NSWorkspace.sharedWorkspace().notificationCenter()
-    wc.addObserver_selector_name_object_(w, "vergrendeld:", "NSWorkspaceScreensDidSleepNotification", None)
-    wc.addObserver_selector_name_object_(w, "ontgrendeld:", "NSWorkspaceScreensDidWakeNotification", None)
+    wc.addObserver_selector_name_object_(w, "slaapt:", "NSWorkspaceScreensDidSleepNotification", None)
+    wc.addObserver_selector_name_object_(w, "wakker:", "NSWorkspaceScreensDidWakeNotification", None)
     _scherm_waarnemer.bewaar = w  # type: ignore[attr-defined]  # niet laten opruimen
 
 
@@ -539,8 +626,12 @@ def _mac_app(app: Path) -> None:
     Terminal of Python, en staat het als 'Energie' in de lijsten van Systeeminstellingen.
     """
     log = data_map() / "achtergrond-start.log"
-    cmd = " ".join(shlex.quote(c) for c in _programma()) + f" >> {shlex.quote(str(log))} 2>&1"
+    # '; exit 0': stopt de dienst (afmelden, herstart), dan geen AppleScript-foutvenster.
+    cmd = " ".join(shlex.quote(c) for c in _programma()) + f" >> {shlex.quote(str(log))} 2>&1; exit 0"
     script = f'do shell script "{cmd.replace(chr(92), chr(92) * 2).replace(chr(34), chr(92) + chr(34))}"'
+    kenmerk = app / "Contents" / "Resources" / "energie-script.txt"
+    if kenmerk.exists() and kenmerk.read_text(encoding="utf-8") == script:
+        return  # ongewijzigd: niet opnieuw bouwen (anders vraagt macOS de toestemmingen opnieuw)
     if app.exists():
         subprocess.run(["rm", "-rf", str(app)], check=True)
     subprocess.run(["osacompile", "-o", str(app), "-e", script], check=True)
@@ -560,8 +651,19 @@ def _mac_app(app: Path) -> None:
     )
     with open(info, "wb") as f:
         plistlib.dump(plist, f)
+    kenmerk.write_text(script, encoding="utf-8")
     # Na het aanpassen opnieuw (lokaal) ondertekenen, anders klopt de handtekening niet meer.
-    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=False)
+    subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=False)
+
+
+def _wacht_tot_gestopt(max_s: float = 25.0) -> None:
+    eind = time.monotonic() + max_s
+    while time.monotonic() < eind:
+        nog_dienst = stuur("status", timeout=1.0) is not None
+        applet = subprocess.run(["pgrep", "-f", "Energie.app/Contents/MacOS/applet"], capture_output=True).returncode == 0
+        if not nog_dienst and not applet:
+            return
+        time.sleep(1.0)
 
 
 def autostart(aan: bool) -> int:
@@ -573,7 +675,7 @@ def autostart(aan: bool) -> int:
             app.parent.mkdir(parents=True, exist_ok=True)
             data_map().mkdir(parents=True, exist_ok=True)
             stuur("stop")
-            time.sleep(2)
+            _wacht_tot_gestopt()
             _mac_app(app)
             agent.parent.mkdir(parents=True, exist_ok=True)
             with open(agent, "wb") as f:
@@ -582,6 +684,10 @@ def autostart(aan: bool) -> int:
                         "Label": APP_ID,
                         "ProgramArguments": ["/usr/bin/open", "-g", str(app)],
                         "RunAtLoad": True,
+                        # Elke 10 minuten: draait hij al, dan doet dit niets; is hij gecrasht, dan start hij weer.
+                        # ('Stoppen' in het menu zet dit uit tot de volgende keer inloggen.)
+                        "StartInterval": 600,
+                        "AssociatedBundleIdentifiers": [APP_ID],
                     },
                     f,
                 )

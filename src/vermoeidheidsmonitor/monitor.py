@@ -22,6 +22,7 @@ KALIBREREN = "kalibreren"
 GEEN_GEZICHT = "geen gezicht"
 HOOFD_GEDRAAID = "hoofd gedraaid"
 TE_WEINIG_DATA = "te weinig gegevens"
+TE_DONKER = "te donker"
 
 
 @dataclass
@@ -104,9 +105,14 @@ class Monitor:
         )
 
     # ------------------------------------------------------------------
+    te_donker: bool = False  # gezet door de meetlus als het camerabeeld te donker is
+
     def update(self, t: float, meting: Optional[Gezichtsmeting]) -> Toestand:
         gebeurtenissen: list[str] = []
 
+        if meting is None and self._laatst_gezicht is not None and t - self._laatst_gezicht > 60:
+            # Even weg geweest (bril gepakt, lenzen in): de referentie mag zich dan direct aanpassen.
+            self.referentie.sta_aanpassing_toe()
         if meting is not None:
             if self._vorige_t is not None and self._laatst_gezicht == self._vorige_t:
                 self.gezicht_gezien_s += min(t - self._vorige_t, 0.25)
@@ -143,7 +149,9 @@ class Monitor:
         gebeurtenissen += self.knik.update(t, meting.pitch if meting else None)
 
         # Status
-        if meting is None:
+        if meting is None and self.te_donker:
+            status = TE_DONKER
+        elif meting is None:
             weg = self._laatst_gezicht is None or t - self._laatst_gezicht >= self.inst.geen_gezicht_s
             status = GEEN_GEZICHT if weg else METEN
         elif not ogen_meetbaar:

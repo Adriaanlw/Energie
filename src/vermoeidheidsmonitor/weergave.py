@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from .kenmerken import LINKER_OOG_CONTOUR, RECHTER_OOG_CONTOUR
-from .monitor import GEEN_GEZICHT, HOOFD_GEDRAAID, KALIBREREN, TE_WEINIG_DATA, Toestand
+from .monitor import GEEN_GEZICHT, HOOFD_GEDRAAID, KALIBREREN, TE_DONKER, TE_WEINIG_DATA, Toestand
 from .score import ALERT, SLAPERIG, ZEER_SLAPERIG, kss_uit_score
 
 VENSTER = "Vermoeidheidsmonitor"
@@ -101,6 +101,9 @@ def teken(
     elif toestand.status == KALIBREREN:
         _tekst(p, f"Kalibreren... nog {toestand.opwarm_resterend:.0f} s", x, y, ORANJE, 0.65, 2)
         _tekst(p, "Kijk gewoon naar je scherm.", x, y + 25, GRIJS, 0.5)
+    elif toestand.status == TE_DONKER:
+        _tekst(p, "Te donker om te meten", x, y, ORANJE, 0.65, 2)
+        _tekst(p, "Doe een lamp aan of zet het scherm lichter.", x, y + 25, GRIJS, 0.5)
     elif toestand.status == HOOFD_GEDRAAID:
         _tekst(p, "Hoofd te ver gedraaid", x, y, ORANJE, 0.65, 2)
     elif toestand.status == TE_WEINIG_DATA:

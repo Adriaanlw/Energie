@@ -74,6 +74,9 @@ def _combineer(
     return sessie + (profiel - sessie) * 0.5 * max(0.0, min(1.0, gewicht))
 
 
+MAX_DALING = 0.9  # binnen een half uur hooguit 10% lager (bril op/af past zich daarna aan)
+
+
 class OogReferentie:
     MIN_METINGEN = 30
 
@@ -96,6 +99,9 @@ class OogReferentie:
         self._knipper = RollendVenster(venster_s)
         self._cache_t = -1e9
         self._cache: tuple[Optional[float], Optional[float]] = (None, None)
+        # Hoogste open-oog-referentie van het laatste half uur: de referentie mag binnen een
+        # sessie maar langzaam dalen, zodat langzaam zwaarder wordende oogleden zichtbaar blijven.
+        self._hoogste = RollendVenster(30 * 60)
         # Referentiewaarden van deze sessie, voor het profiel (begrensd: de dienst draait wekenlang).
         self.sessie_ear_waarden: deque[float] = deque(maxlen=7200)
         self.sessie_knipper_waarden: deque[float] = deque(maxlen=7200)
@@ -108,6 +114,10 @@ class OogReferentie:
         if knippermaat is not None:
             self._knipper.voeg_toe(t, knippermaat)
 
+    def sta_aanpassing_toe(self) -> None:
+        """Na een onderbreking mag de referentie meteen omlaag (andere bril, lenzen)."""
+        self._hoogste.wis()
+
     def herkalibreer(self) -> None:
         """Gebruiker zegt: 'ik ben nu uitgerust, meet opnieuw'."""
         self._ear.wis()
@@ -118,6 +128,7 @@ class OogReferentie:
         self.sessie_knipper_waarden.clear()
         self._cache_t = -1e9
         self._start_t = None
+        self._hoogste.wis()
         self.na_herkalibratie = True
 
     VOORLOPIG_S = 5.0
@@ -156,6 +167,11 @@ class OogReferentie:
         verstreken = 0.0 if self._start_t is None else t - self._start_t
         gewicht = 1.0 - verstreken / self.profiel_uitdoof_s if self.profiel_uitdoof_s > 0 else 0.0
         ear = _combineer(sessie_ear, self.profiel_ear, hoger_is_opener=True, gewicht=gewicht)
+        if ear is not None and sessie_ear is not None:
+            self._hoogste.voeg_toe(t, ear)
+            hoogste = self._hoogste.percentiel(100.0)
+            if hoogste is not None:
+                ear = max(ear, MAX_DALING * hoogste)
         knipper = _combineer(sessie_knipper, self.profiel_knipper, hoger_is_opener=False, gewicht=gewicht)
         self._cache = (ear, knipper)
         self._cache_t = t

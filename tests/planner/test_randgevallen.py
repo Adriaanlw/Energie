@@ -89,7 +89,8 @@ def test_cli_foute_invoer_geeft_nette_melding(tmp_path, capsys):
     assert main(["--data-map", str(tmp_path), "instellen", "--vrije-dagen", "sat,sun"]) == 0
 
 
-def test_cli_alle_opdrachten_lopen(tmp_path, capsys):
+def test_cli_alle_opdrachten_lopen(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("VERMOEIDHEID_DATA", str(tmp_path / "monitor"))  # nooit je echte gegevens lezen
     for opdracht in (
         ["vandaag"],
         ["nu", "--tijd", "01:30"],

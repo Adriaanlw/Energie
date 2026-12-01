@@ -73,3 +73,15 @@ def test_weergave_tekent_zonder_fouten(foto):
         img = teken(foto, punten, t, video, False, "Je lijkt erg slaperig")
         assert img.shape[0] == HOOGTE and img.dtype == np.uint8
     assert teken(None, None, None, True, True).shape[0] == HOOGTE
+
+
+def test_donker_beeld_nog_goed_gemeten(foto):
+    """Ook bij weinig licht (beeld 6x donkerder, met ruis) blijft de ooglidmeting vrijwel gelijk."""
+    with GezichtsDetector(model_pad()) as d:
+        ref, _ = d.verwerk(foto, 0)
+        rng = np.random.default_rng(1)
+        donker = np.clip(foto * 0.15 + rng.normal(0, 4, foto.shape), 0, 255).astype(np.uint8)
+        m, _ = d.verwerk(donker, 1)
+        zwart, _ = d.verwerk(np.zeros_like(foto), 2)
+    assert m is not None and abs(m.ear - ref.ear) < 0.02
+    assert zwart is None and d.helderheid < 6

@@ -190,6 +190,26 @@ def _csv(pad: Path, tz: tzinfo) -> tuple[list[Episode], list[Episode]]:
     return slaap, bed
 
 
+RECENT_DAGEN = 70  # genoeg voor chronotype (8 weken) en slaapschuld; oudere exports overslaan
+
+
+def _bestanden(pad: Path) -> list[Path]:
+    """Alle bestanden in een map (of het bestand zelf). In een map alleen die van de laatste
+    ~10 weken: Health Auto Export maakt elke dag nieuwe bestanden, en oude opnieuw lezen
+    (of uit iCloud downloaden) kost veel tijd."""
+    if not pad.is_dir():
+        return [pad]
+    grens = datetime.now().timestamp() - RECENT_DAGEN * 86400
+    uit = []
+    for p in pad.rglob("*"):
+        try:
+            if p.is_file() and not p.name.startswith(".") and p.stat().st_mtime >= grens:
+                uit.append(p)
+        except OSError:
+            continue
+    return sorted(uit)
+
+
 def _lees_bestand(pad: Path, tz: tzinfo) -> tuple[list[Episode], list[Episode]]:
     suffix = pad.suffix.lower()
     if suffix == ".xml":
@@ -217,7 +237,7 @@ def voeg_samen(segmenten: list[Episode], gat: timedelta = SAMENVOEG_GAT) -> list
 def laad_slaap(pad: Path, tz: tzinfo) -> list[Episode]:
     """Alle slaapepisodes uit een bestand of map, gesorteerd en samengevoegd."""
     pad = Path(pad).expanduser()
-    bestanden = sorted(p for p in pad.rglob("*") if p.is_file()) if pad.is_dir() else [pad]
+    bestanden = _bestanden(pad)
     slaap: list[Episode] = []
     bed: list[Episode] = []
     for b in bestanden:
@@ -339,27 +359,29 @@ def laad_dagtotalen(pad: Path, tz: tzinfo) -> dict[str, dict[date, float]]:
         return uit
     uren: dict[date, set[int]] = {}
     aantal_hartslag: dict[date, int] = {}
-    gezien: set[tuple[str, float]] = set()  # overlappende exports niet dubbel tellen
+    # Overlappende exports niet dubbel tellen: per (soort, begin, eind) één waarde. Komt dezelfde
+    # periode meerdere keren voor (bijv. een halve en een hele export van dezelfde dag, of iPhone
+    # en Watch tegelijk), dan nemen we de grootste in plaats van op te tellen.
+    waarden: dict[tuple[str, float, float], tuple[date, float]] = {}
 
     def hartslag(t: Optional[datetime]) -> None:
         if t is not None:
             uren.setdefault(t.date(), set()).add(t.hour)
             aantal_hartslag[t.date()] = aantal_hartslag.get(t.date(), 0) + 1
-    bestanden = sorted(p for p in pad.rglob("*") if p.is_file()) if pad.is_dir() else [pad]
+    bestanden = _bestanden(pad)
     per_type = {v: k for k, v in XML_TYPEN.items()}
 
-    def tel(soort: str, t: Optional[datetime], waarde) -> None:
+    def tel(soort: str, t: Optional[datetime], waarde, eind: Optional[datetime] = None) -> None:
         try:
             m = float(waarde)
         except (TypeError, ValueError):
             return
         if t is None or m < 0:
             return
-        sleutel = (soort, t.timestamp())
-        if sleutel in gezien:
-            return
-        gezien.add(sleutel)
-        uit[soort][t.date()] = uit[soort].get(t.date(), 0.0) + m
+        sleutel = (soort, t.timestamp(), (eind or t).timestamp())
+        oud = waarden.get(sleutel)
+        if oud is None or m > oud[1]:
+            waarden[sleutel] = (t.date(), m)
 
     for b in bestanden:
         try:
@@ -368,7 +390,8 @@ def laad_dagtotalen(pad: Path, tz: tzinfo) -> dict[str, dict[date, float]]:
                     if el.tag == "Record":
                         soort = el.get("type")
                         if soort in per_type:
-                            tel(per_type[soort], lees_tijd(el.get("startDate", ""), tz), el.get("value"))
+                            tel(per_type[soort], lees_tijd(el.get("startDate", ""), tz), el.get("value"),
+                                lees_tijd(el.get("endDate", ""), tz))
                         elif soort == HARTSLAG_XML:
                             hartslag(lees_tijd(el.get("startDate", ""), tz))
                     el.clear()
@@ -385,6 +408,8 @@ def laad_dagtotalen(pad: Path, tz: tzinfo) -> dict[str, dict[date, float]]:
                             hartslag(lees_tijd(str(r.get("date", "")), tz))
         except (OSError, ValueError, ET.ParseError):
             continue
+    for (soort, _, _), (dag, m) in waarden.items():
+        uit[soort][dag] = uit[soort].get(dag, 0.0) + m
     # Draagtijd alleen als de hartslag per meting is geëxporteerd (niet samengevat per dag).
     uit["draaguren"] = {d: float(len(u)) for d, u in uren.items() if aantal_hartslag.get(d, 0) >= 6}
     return uit

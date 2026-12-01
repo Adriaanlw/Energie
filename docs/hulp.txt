@@ -1,0 +1,50 @@
+ENERGIE - KORTE UITLEG
+======================
+
+HET BOLLETJE IN DE MENUBALK
+  groen   alert          je bent wakker en scherp
+  geel    neutraal       niet echt alert, niet slaperig
+  oranje  slaperig       eerste tekenen van slaperigheid
+  rood    zeer slaperig  concentratie en reactie gaan achteruit: neem pauze
+  ||      gepauzeerd     de camera staat uit
+
+  "gemeten" = de camera ziet het nu. "voorspeld" = berekend uit je slaap en je biologische klok.
+  De camera ziet vooral slaperigheid. Als je alert bent, ziet hij weinig, dan geldt de voorspelling.
+
+WAT JE IN HET MENU ZIET
+  - in welke fase van de dag je zit (ochtendpiek, middagdip, tweede piek, tweede wind, avond)
+  - tot wanneer je naar verwachting alert blijft
+  - hoe laat het licht uit moet vanavond
+
+HANDIG IN HET MENU
+  Hoe slaperig voel ik me?   Geef een paar keer per week aan hoe je je voelt (1-9).
+                             Zo wordt de voorspelling sneller persoonlijk.
+  Reactietest (3 minuten)    Druk zo snel mogelijk op de spatiebalk als er een getal
+                             verschijnt. Meet objectief hoe scherp je bent; dat merk je
+                             zelf vaak niet bij te weinig slaap.
+  Pauzeer / Hervat           Camera uit, bijvoorbeeld voor een videogesprek.
+  Ik ben nu uitgerust        Laat de camera je ogen opnieuw leren kennen.
+  Dagoverzicht en advies     Je curve, fasen, licht- en slaapadvies en planning.
+  Instellingen               Slaapgegevens kiezen, agenda koppelen, herinneringen aan/uit.
+  Stoppen                    Tot de volgende keer inloggen (of tot je Energie zelf opent).
+
+BRIL, LENZEN, VIEZE BRIL
+  Je hoeft niets in te stellen. Het programma past zich binnen een paar minuten
+  aan. Even uit beeld geweest (bril gepakt, lenzen in)? Dan gaat het meteen.
+
+WEINIG LICHT
+  De camera werkt tot vrij donker. Is het echt te donker, dan meet hij niet en zie
+  je "te donker" (de voorspelling blijft wel werken). In het donker maakt een
+  webcam ook minder beelden per seconde; dan telt de knipperduur niet mee.
+  Tip: 's avonds gedimd licht is goed voor je slaap; het scherm geeft dan genoeg
+  licht op je gezicht.
+
+PRIVACY
+  Er wordt nooit camerabeeld opgeslagen of verstuurd. Alleen getallen, op deze Mac.
+  Het camerelampje brandt als hij meet. Bij een vergrendeld scherm, of als je 10
+  minuten niet in beeld bent, gaat de camera uit. Zodra je de muis of het
+  toetsenbord gebruikt, kijkt hij weer.
+
+MEER WETEN
+  De uitgebreide uitleg en de wetenschap staan in de map docs (energieplanner.md
+  en vermoeidheidsmonitor.md) en in de README op GitHub.

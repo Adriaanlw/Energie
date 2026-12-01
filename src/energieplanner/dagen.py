@@ -107,6 +107,7 @@ class DagRij:
     kss_gemeten: Optional[float]
     meetminuten: float
     draaguren: Optional[float] = None
+    pvt_missers: Optional[float] = None  # gemiddeld aantal missers in de reactietest die dag
 
 
 def kss_per_dag(metingen: list[tuple[datetime, float]], van_uur: int = 9, tot_uur: int = 18) -> dict[date, tuple[float, float]]:

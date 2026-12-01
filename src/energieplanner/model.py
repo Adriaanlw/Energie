@@ -56,6 +56,10 @@ class Parameters:
     s_boven: float = 14.3
     s_daling: float = 0.0353  # per uur wakker
     s_herstel: float = 0.381  # per uur slaap
+    # Breekpunt (Åkerstedt & Folkard): boven S = 12,2 gaat het herstel lineair en traag
+    # verder. Daardoor herstelt een korte nacht S maar gedeeltelijk.
+    s_breekpunt: float = 12.2
+    s_herstel_lineair: float = 0.4  # per uur boven het breekpunt (geschat, zie docs)
     c_amplitude: float = 2.5
     c_acrofase: float = 16.8  # uur van de dag (gemiddeld chronotype)
     w_c: float = -5.72
@@ -161,14 +165,21 @@ def simuleer(
         if wakker[i]:
             if i > 0 and not wakker[i - 1]:
                 uren_wakker = 0.0
-                inertie = 1.0 - math.exp(-uren_geslapen)  # kort dutje = weinig inertie
+                # Kort dutje (<20 min) = weinig inertie; 30-70 min = wakker uit diepe slaap = veel.
+                inertie = 1.0 - math.exp(-uren_geslapen)
+                if 0.5 <= uren_geslapen <= 1.2:
+                    inertie = max(inertie, 0.9)
             elif i > 0:
                 uren_wakker += dt
             huidige = p.s_onder + (huidige - p.s_onder) * daal
             w[i] = inertie * p.w_c * math.exp(p.w_d * uren_wakker)
         else:
             uren_geslapen = uren_geslapen + dt if i > 0 and not wakker[i - 1] else dt
-            huidige = p.s_boven - (p.s_boven - huidige) * herstel
+            if huidige < p.s_breekpunt:
+                huidige = p.s_boven - (p.s_boven - huidige) * herstel
+                huidige = min(huidige, p.s_breekpunt + 1e-9)
+            else:
+                huidige = min(p.s_boven, huidige + p.s_herstel_lineair * dt)
         s[i] = huidige
 
     uur = np.array([klok_uur(t) for t in tijden])
