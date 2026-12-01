@@ -18,7 +18,7 @@ WAT JE IN HET MENU ZIET
 
 DASHBOARD
   Menu > Dashboard openen. Je energiecurve in kleur, korte adviezen (tik voor uitleg),
-  je ritme voor de week, slaap en cafeïne, chronotype (met een vragenlijst van 1 minuut),
+  je ritme voor de week, slaap en cafeïne, chronotype (met de vragenlijst van 19 vragen),
   en welke agenda bepaalt hoe laat je op moet (Helder, of alleen gekozen Apple-agenda's).
 
 HANDIG IN HET MENU

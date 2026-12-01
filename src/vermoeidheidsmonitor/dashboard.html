@@ -212,7 +212,7 @@ function toonSlaap(d){
 function toonChrono(d){
   const c=d.chronotype, a=c.antwoorden||[];
   $("#chrono").innerHTML=`<h2>Chronotype</h2>${c.regels.map(r=>`<p style="margin:0 0 8px">${esc(r)}</p>`).join("")}
-   <details><summary>Vragenlijst invullen (1 minuut)</summary><form id="rmeq">
+   <details><summary>Vragenlijst invullen (19 vragen, ±5 minuten)</summary><form id="rmeq"><p class="klein">Antwoord hoe je je de afgelopen weken voelde, niet hoe het zou moeten. Denk aan je gewone ritme, niet aan uitzonderingen. Er is geen goed of fout.</p>
    ${c.vragen.map((q,i)=>`<div class="vraag">${i+1}. ${esc(q.vraag)}</div><div class="opties">${q.opties.map((o,j)=>
      `<label><input type="radio" name="v${i}" value="${j}" ${a[i]==j?"checked":""}><span>${esc(o)}</span></label>`).join("")}</div>`).join("")}
    <div class="vraag">Zet je ook op vrije dagen meestal een wekker?</div><div class="opties">
@@ -220,7 +220,7 @@ function toonChrono(d){
      <label><input type="radio" name="wekker" value="0" ${c.wekker_op_vrije_dagen===false?"checked":""}><span>Nee</span></label></div>
    <button class="knop blauw" style="margin-top:12px" type="submit">Opslaan</button></form></details>`;
   $("#rmeq").onsubmit=e=>{e.preventDefault(); const f=new FormData(e.target), ant=c.vragen.map((_,i)=>f.get("v"+i));
-    if(ant.includes(null)) return melding("Beantwoord alle vijf de vragen.");
+    if(ant.includes(null)) return melding("Beantwoord alle vragen (er mist er nog "+ant.filter(x=>x===null).length+").");
     post("/api/vragenlijst",{antwoorden:ant.map(Number), wekker_op_vrije_dagen: f.get("wekker")==="1"});};
 }
 

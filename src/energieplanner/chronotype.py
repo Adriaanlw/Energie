@@ -228,6 +228,88 @@ def rmeq_uitslag(antwoorden: list[int]) -> tuple[int, str]:
     return score, cat
 
 
+# ---------------------------------------------------------------------------
+# Volledige vragenlijst (MEQ; Horne & Östberg 1976, 19 vragen, score 16-86), in de
+# zelftestversie van het Center for Environmental Therapeutics. De vijf rMEQ-vragen
+# zitten erin (vraag 1, 7, 10, 18 en 19), dus de korte score volgt er vanzelf uit.
+# Vertaling door dit programma; niet de officieel gevalideerde Nederlandse versie.
+MEQ_VRAGEN = [
+    ("Hoe laat zou je opstaan als je je dag helemaal vrij kon indelen?",
+     [("05:00-06:30", 5), ("06:30-07:45", 4), ("07:45-09:45", 3), ("09:45-11:00", 2), ("11:00-12:00", 1)]),
+    ("Hoe laat zou je naar bed gaan als je je avond helemaal vrij kon indelen?",
+     [("20:00-21:00", 5), ("21:00-22:15", 4), ("22:15-00:30", 3), ("00:30-01:45", 2), ("01:45-03:00", 1)]),
+    ("Als je 's ochtends op een vaste tijd op moet: hoe afhankelijk ben je dan van een wekker?",
+     [("Helemaal niet", 4), ("Een beetje", 3), ("Tamelijk", 2), ("Heel erg", 1)]),
+    ("Hoe makkelijk vind je het om 's ochtends op te staan (als je niet onverwacht wordt gewekt)?",
+     [("Heel moeilijk", 1), ("Tamelijk moeilijk", 2), ("Tamelijk makkelijk", 3), ("Heel makkelijk", 4)]),
+    ("Hoe alert voel je je in het eerste half uur na het wakker worden?",
+     [("Helemaal niet alert", 1), ("Een beetje alert", 2), ("Tamelijk alert", 3), ("Heel alert", 4)]),
+    ("Hoeveel trek heb je in het eerste half uur na het wakker worden?",
+     [("Helemaal geen trek", 1), ("Een beetje trek", 2), ("Tamelijk veel trek", 3), ("Heel veel trek", 4)]),
+    ("Hoe voel je je in het eerste half uur na het wakker worden?",
+     [("Heel moe", 1), ("Tamelijk moe", 2), ("Tamelijk fris", 3), ("Heel fris", 4)]),
+    ("Als je de volgende dag niets hebt: hoe laat ga je dan naar bed, vergeleken met normaal?",
+     [("Zelden of nooit later", 4), ("Minder dan 1 uur later", 3), ("1 tot 2 uur later", 2),
+      ("Meer dan 2 uur later", 1)]),
+    ("Je gaat sporten. Een vriend stelt voor: twee keer per week een uur, van 07:00 tot 08:00. "
+     "Alleen lettend op je eigen biologische klok: hoe zou dat gaan?",
+     [("Ik zou in goede vorm zijn", 4), ("Redelijke vorm", 3), ("Ik zou het moeilijk vinden", 2),
+      ("Ik zou het heel moeilijk vinden", 1)]),
+    ("Hoe laat in de avond word je moe en heb je behoefte aan slaap?",
+     [("20:00-21:00", 5), ("21:00-22:15", 4), ("22:15-00:45", 3), ("00:45-02:00", 2), ("02:00-03:00", 1)]),
+    ("Je wilt op je best zijn voor een toets van twee uur die geestelijk zwaar is. Je mag je dag "
+     "helemaal vrij indelen. Welk tijdstip kies je?",
+     [("08:00-10:00", 6), ("11:00-13:00", 4), ("15:00-17:00", 2), ("19:00-21:00", 0)]),
+    ("Als je om 23:00 naar bed zou gaan: hoe moe zou je dan zijn?",
+     [("Helemaal niet moe", 0), ("Een beetje moe", 2), ("Tamelijk moe", 3), ("Heel moe", 5)]),
+    ("Je bent een keer een paar uur later dan normaal naar bed gegaan, maar je hoeft de volgende "
+     "ochtend niet op een vaste tijd op. Wat gebeurt er waarschijnlijk?",
+     [("Ik word op mijn gewone tijd wakker en slaap niet meer in", 4),
+      ("Ik word op mijn gewone tijd wakker en doezel daarna nog wat", 3),
+      ("Ik word op mijn gewone tijd wakker en val weer in slaap", 2),
+      ("Ik word pas later dan normaal wakker", 1)]),
+    ("Je moet een nacht van 04:00 tot 06:00 wakker blijven voor een nachtwacht. De dag erna heb je "
+     "niets. Wat past het best bij je?",
+     [("Ik ga pas na de nachtwacht naar bed", 1), ("Ik doe ervoor een dutje en slaap erna", 2),
+      ("Ik slaap ervoor goed en doe erna een dutje", 3), ("Ik slaap alleen ervoor", 4)]),
+    ("Je moet twee uur zwaar lichamelijk werk doen. Je mag je dag helemaal vrij indelen. "
+     "Welk tijdstip kies je?",
+     [("08:00-10:00", 4), ("11:00-13:00", 3), ("15:00-17:00", 2), ("19:00-21:00", 1)]),
+    ("Je gaat sporten. Een vriend stelt voor: twee keer per week een uur, van 22:00 tot 23:00. "
+     "Alleen lettend op je eigen biologische klok: hoe zou dat gaan?",
+     [("Ik zou in goede vorm zijn", 1), ("Redelijke vorm", 2), ("Ik zou het moeilijk vinden", 3),
+      ("Ik zou het heel moeilijk vinden", 4)]),
+    ("Stel dat je je werktijden zelf mag kiezen: vijf uur per dag (met pauzes), interessant werk, "
+     "betaald naar resultaat. Hoe laat begin je?",
+     [("Tussen 04:00 en 08:00", 5), ("Tussen 08:00 en 09:00", 4), ("Tussen 09:00 en 14:00", 3),
+      ("Tussen 14:00 en 17:00", 2), ("Tussen 17:00 en 04:00", 1)]),
+    ("Op welk moment van de dag voel je je meestal op je best?",
+     [("05:00-08:00", 5), ("08:00-10:00", 4), ("10:00-17:00", 3), ("17:00-22:00", 2), ("22:00-05:00", 1)]),
+    ("Je hoort weleens van 'ochtendmensen' en 'avondmensen'. Wat ben jij?",
+     [("Duidelijk een ochtendmens", 6), ("Eerder ochtend dan avond", 4), ("Eerder avond dan ochtend", 2),
+      ("Duidelijk een avondmens", 0)]),
+]
+MEQ_IN_RMEQ = [0, 6, 9, 17, 18]  # welke MEQ-vragen samen de rMEQ vormen
+
+
+def meq_uitslag(antwoorden: list[int]) -> tuple[int, str]:
+    """Antwoorden = gekozen optie per vraag (index). Geeft (score 16-86, categorie)."""
+    if len(antwoorden) != len(MEQ_VRAGEN):
+        raise ValueError("beantwoord alle 19 de vragen")
+    score = sum(MEQ_VRAGEN[i][1][a][1] for i, a in enumerate(antwoorden))
+    if score <= 30:
+        cat = "uitgesproken avondmens"
+    elif score <= 41:
+        cat = "gematigd avondmens"
+    elif score <= 58:
+        cat = "neutraal type"
+    elif score <= 69:
+        cat = "gematigd ochtendmens"
+    else:
+        cat = "uitgesproken ochtendmens"
+    return score, cat
+
+
 def chronotype_samenvatting(
     ct: Optional[Chronotype], vragenlijst: Optional[dict], fase_correctie_u: float = 0.0
 ) -> list[str]:
@@ -238,10 +320,14 @@ def chronotype_samenvatting(
                       f"({ct.betrouwbaarheid}).")
     else:
         regels.append("Slaap (MCTQ): nog niet te bepalen (er zijn vrije dagen zonder wekker nodig).")
-    if vragenlijst and "score" in vragenlijst:
-        regels.append(f"Vragenlijst (rMEQ): {vragenlijst['categorie']} (score {vragenlijst['score']} van 25).")
+    if vragenlijst and "score" in vragenlijst and vragenlijst.get("soort") == "meq":
+        regels.append(f"Vragenlijst (MEQ, volledig): {vragenlijst['categorie']} (score {vragenlijst['score']} "
+                      f"van 86).")
+    elif vragenlijst and "score" in vragenlijst:
+        regels.append(f"Vragenlijst (korte versie): {vragenlijst['categorie']} (score {vragenlijst['score']} "
+                      f"van 25). Vul de volledige vragenlijst in voor een nauwkeuriger uitslag.")
     else:
-        regels.append("Vragenlijst (rMEQ): nog niet ingevuld (dashboard > Chronotype, 1 minuut).")
+        regels.append("Vragenlijst (MEQ): nog niet ingevuld (dashboard > Chronotype, 19 vragen, ±5 minuten).")
     if abs(fase_correctie_u) >= 0.25:
         richting = "later" if fase_correctie_u > 0 else "eerder"
         regels.append(f"Metingen (camera en eigen inschatting): je klok loopt ~{abs(fase_correctie_u) * 60:.0f} min "

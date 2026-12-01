@@ -43,9 +43,9 @@ def test_dashboard_toont_en_noteert(server):
     assert data["dag"]["curve"] and "kss" in data["nu"]
     assert _post("/api/voel", {"kss": 4})["ok"]
     assert _post("/api/cafeine", {"soort": "espresso"})["ok"]
-    assert "Uitslag" in _post("/api/vragenlijst", {"antwoorden": [2, 2, 2, 2, 1], "wekker_op_vrije_dagen": True})["tekst"]
+    assert "Uitslag" in _post("/api/vragenlijst", {"antwoorden": [2] * 19, "wekker_op_vrije_dagen": True})["tekst"]
     inst = cfg.laad(server)
-    assert inst.vragenlijst["score"] == 3 + 3 + 3 + 3 + 4 and inst.wekker_op_vrije_dagen is True
+    assert inst.vragenlijst["score"] == 3+3+2+3+3+3+3+2+2+3+2+3+2+3+2+3+3+3+2 and inst.vragenlijst["rmeq_score"] == 3+3+3+3+2 and inst.wekker_op_vrije_dagen is True
     assert _post("/api/instelling", {"sleutel": "menubalk", "waarde": "cijfer"})["ok"]
     assert cfg.laad(server).menubalk == "cijfer"
 

@@ -44,7 +44,7 @@ def _t(x) -> Optional[str]:
 def overzicht(planner, live: Optional[dict] = None) -> dict:
     """Alles wat het dashboard toont, als JSON-vriendelijke gegevens."""
     from energieplanner.agenda import mac_agendanamen
-    from energieplanner.chronotype import RMEQ_VRAGEN, chronotype_samenvatting, tijd_tekst
+    from energieplanner.chronotype import MEQ_VRAGEN, chronotype_samenvatting, tijd_tekst
     from energieplanner.dag import analyse_nu
     from energieplanner.dagboek import CAFEINE_MG, beoordeel_cafeine, lees_cafeine
     from energieplanner.dagen import herstel_advies, slaapschuld
@@ -137,8 +137,9 @@ def overzicht(planner, live: Optional[dict] = None) -> dict:
         },
         "chronotype": {
             "regels": chronotype_samenvatting(ctx.chronotype, inst.vragenlijst, kal.fase_correctie_u if kal else 0.0),
-            "vragen": [{"vraag": q, "opties": [o for o, _ in opts]} for q, opts in RMEQ_VRAGEN],
-            "antwoorden": (inst.vragenlijst or {}).get("antwoorden"),
+            "vragen": [{"vraag": q, "opties": [o for o, _ in opts]} for q, opts in MEQ_VRAGEN],
+            "antwoorden": (inst.vragenlijst or {}).get("antwoorden")
+            if (inst.vragenlijst or {}).get("soort") == "meq" else None,
             "wekker_op_vrije_dagen": inst.wekker_op_vrije_dagen,
         },
         "dutje_bezig": _t(__import__("energieplanner.dagboek", fromlist=["x"]).dutje_bezig(planner.map)),
@@ -175,7 +176,7 @@ def overzicht(planner, live: Optional[dict] = None) -> dict:
 
 def verwerk_actie(planner, pad: str, data: dict, acties: dict[str, Callable]) -> dict:
     from energieplanner import config as cfg
-    from energieplanner.chronotype import rmeq_uitslag
+    from energieplanner.chronotype import MEQ_IN_RMEQ, meq_uitslag, rmeq_uitslag
     from energieplanner.dagboek import log_cafeine
     from energieplanner.kalibratie import voeg_zelfinschatting_toe
 
@@ -199,16 +200,18 @@ def verwerk_actie(planner, pad: str, data: dict, acties: dict[str, Callable]) ->
             return {"ok": True, "tekst": "Niet opgeslagen (korter dan 5 min of langer dan 4 uur)."}
         return {"ok": True, "tekst": f"Dutje opgeslagen: ~{minuten} min geslapen."}
     if pad == "/api/vragenlijst":
-        score, cat = rmeq_uitslag([int(x) for x in data["antwoorden"]])
+        ant = [int(x) for x in data["antwoorden"]]
+        score, cat = meq_uitslag(ant)
+        kort, _ = rmeq_uitslag([ant[i] for i in MEQ_IN_RMEQ])
 
         def zet(i):
-            i.vragenlijst = {"antwoorden": data["antwoorden"], "score": score, "categorie": cat,
-                             "datum": nu.date().isoformat()}
+            i.vragenlijst = {"soort": "meq", "antwoorden": ant, "score": score, "categorie": cat,
+                             "rmeq_score": kort, "datum": nu.date().isoformat()}
             if "wekker_op_vrije_dagen" in data:
                 i.wekker_op_vrije_dagen = bool(data["wekker_op_vrije_dagen"])
 
         cfg.wijzig(zet, planner.map)
-        return {"ok": True, "tekst": f"Uitslag: {cat} (score {score} van 25)."}
+        return {"ok": True, "tekst": f"Uitslag: {cat} (score {score} van 86)."}
     if pad == "/api/instelling":
         sleutel, waarde = data["sleutel"], data.get("waarde")
         if sleutel not in INSTELBAAR:

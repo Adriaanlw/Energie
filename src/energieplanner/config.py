@@ -54,7 +54,7 @@ class Instellingen:
     herinneringen: bool = True  # meldingen voor licht, koffie, dimmen, bedtijd en fasen
     menubalk: str = "bolletje+cijfer"  # "bolletje", "bolletje+cijfer", "cijfer"; + ",tijd" = hoe lang nog
     wekker_op_vrije_dagen: Optional[bool] = None  # uit de vragenlijst: dan telt alleen vakantie als 'vrij'
-    vragenlijst: dict = field(default_factory=dict)  # rMEQ-antwoorden en score
+    vragenlijst: dict = field(default_factory=dict)  # MEQ-antwoorden en score (oud: rMEQ)
     kalibratie: dict = field(default_factory=dict)
 
     @property

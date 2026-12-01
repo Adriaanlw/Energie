@@ -525,7 +525,7 @@ def _menubalk(dienst: Dienst) -> bool:
             if not cfg.laad(planner_map()).slaapbron:
                 self.kies_slaap(None, uitleg=True)
             rumps.alert("Dashboard", "In het dashboard zie je je energie van vandaag, kies je welke agenda "
-                        "bepaalt hoe laat je op moet (bijvoorbeeld Helder), en vul je de korte vragenlijst in.")
+                        "bepaalt hoe laat je op moet (bijvoorbeeld Helder), en vul je de vragenlijst in.")
             self.open_dashboard(None)
             try:
                 vlag.write_text("ja", encoding="utf-8")
