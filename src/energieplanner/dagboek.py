@@ -142,6 +142,18 @@ def stop_dutje(map_: Path, t: datetime) -> Optional[int]:
     return int(round(geslapen))
 
 
+def dutje_achteraf(map_: Path, einde: datetime, gelegen_min: float) -> Optional[int]:
+    """'Ik heb een dutje gedaan': je lag zo lang (bijv. een timer van 60 minuten).
+
+    Net als bij start/stop gaat er de inslaaptijd af. Geeft de geschatte slaapminuten.
+    """
+    if gelegen_min < 5 or gelegen_min > 4 * 60:
+        return None
+    geslapen = gelegen_min - min(DUTJE_INSLAAP_MIN, 0.4 * gelegen_min)
+    log_dutje(map_, einde, int(round(geslapen)))
+    return int(round(geslapen))
+
+
 def lees_dutjes(map_: Path, tz: tzinfo) -> list[Episode]:
     pad = _pad(map_, "dutjes.csv")
     if not pad.exists():

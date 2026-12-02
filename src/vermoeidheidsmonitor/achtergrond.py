@@ -439,6 +439,9 @@ def _menubalk(dienst: Dienst) -> bool:
             for soort, (naam, _mg) in CAFEINE_MG.items():
                 koffie.add(rumps.MenuItem(naam, callback=self.maak_koffie(soort)))
             dutje = self.r_dutje = rumps.MenuItem("Ik ga een dutje doen", callback=self.dutje)
+            achteraf = rumps.MenuItem("Dutje gedaan (hoe lang lag je?)")
+            for m in (20, 30, 45, 60, 90, 120):
+                achteraf.add(rumps.MenuItem(f"{m} minuten gelegen", callback=self.maak_dutje_achteraf(m)))
             self.menu = [
                 self.r_dashboard,
                 None,
@@ -454,6 +457,7 @@ def _menubalk(dienst: Dienst) -> bool:
                 voel,
                 koffie,
                 dutje,
+                achteraf,
                 rumps.MenuItem("Pauzeer 30 minuten", callback=lambda _: dienst.lus.pauzeer(30)),
                 rumps.MenuItem("Pauzeer 2 uur", callback=lambda _: dienst.lus.pauzeer(120)),
                 rumps.MenuItem("Hervat", callback=lambda _: dienst.lus.hervat()),
@@ -501,6 +505,19 @@ def _menubalk(dienst: Dienst) -> bool:
                 dienst.planner._laatste_poging = datetime.min
             if minuten:
                 melding("Dutje opgeslagen", f"~{minuten} minuten geslapen; je energiecurve wordt bijgewerkt.")
+
+        def maak_dutje_achteraf(self, m: int):
+            def klik(_):
+                from energieplanner.dagboek import dutje_achteraf
+
+                inst = cfg.laad(planner_map())
+                minuten = dutje_achteraf(planner_map(), datetime.now(inst.tz), m)
+                if dienst.planner:
+                    dienst.planner._laatste_poging = datetime.min
+                if minuten:
+                    melding("Dutje opgeslagen", f"{m} minuten gelegen, ~{minuten} minuten geslapen.")
+
+            return klik
 
         def maak_voel(self, k: int):
             def klik(_):

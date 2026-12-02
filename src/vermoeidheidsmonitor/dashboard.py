@@ -34,6 +34,7 @@ INSTELBAAR = {
     "slaapbehoefte_u": lambda v: None if v in (None, "") else float(v),
     "voorbereiding_min": int,
     "wekker_op_vrije_dagen": bool,
+    "vrije_dagen": lambda v: sorted({int(x) for x in v if 0 <= int(x) <= 6}),
 }
 
 
@@ -169,6 +170,7 @@ def overzicht(planner, live: Optional[dict] = None) -> dict:
             "slaapbehoefte_u": inst.slaapbehoefte_u,
             "voorbereiding_min": inst.voorbereiding_min,
             "slaapbron": inst.slaapbron,
+            "alles_vrij": len(inst.vrije_dagen) == 7,
         },
         "live": live or {},
         "reactietest": _reactietest(),
@@ -202,6 +204,14 @@ def verwerk_actie(planner, pad: str, data: dict, acties: dict[str, Callable]) ->
     if pad == "/api/cafeine":
         mg = log_cafeine(planner.map, nu, data["soort"], float(data.get("aantal", 1)))
         return {"ok": True, "tekst": f"Genoteerd: ~{mg:.0f} mg cafeïne."}
+    if pad == "/api/dutje/achteraf":
+        from energieplanner.dagboek import dutje_achteraf
+
+        minuten = dutje_achteraf(planner.map, nu, float(data["minuten"]))
+        planner._laatste_poging = datetime.min
+        if minuten is None:
+            return {"ok": True, "tekst": "Niet opgeslagen (tussen 5 minuten en 4 uur)."}
+        return {"ok": True, "tekst": f"Dutje opgeslagen: {int(data['minuten'])} min gelegen, ~{minuten} min geslapen."}
     if pad == "/api/dutje":
         from energieplanner.dagboek import dutje_bezig, start_dutje, stop_dutje
 

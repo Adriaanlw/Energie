@@ -41,12 +41,18 @@ def open_camera(index: int, breedte: int = 640, hoogte: int = 480, fps: float = 
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, breedte)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, hoogte)
     cap.set(cv2.CAP_PROP_FPS, fps)
-    # Eerste beelden zijn vaak zwart terwijl de camera opstart.
-    for _ in range(5):
+    # De eerste beelden ontbreken vaak terwijl de camera opstart (op een Mac soms 1-2 seconden).
+    import time
+
+    eind = time.monotonic() + 4.0
+    while True:
         ok, _beeld = cap.read()
-        if ok:
+        if ok and _beeld is not None:
             break
-    else:
+        if time.monotonic() > eind:
+            break
+        time.sleep(0.1)
+    if not ok:
         cap.release()
         raise CameraFout(f"Camera {index} geeft geen beeld. Controleer de cameratoestemming.")
     return cap

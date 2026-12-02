@@ -234,10 +234,17 @@ class Meetlus:
             return Frame(None, None, self.toestand)
         ok, beeld = self._cap.read()
         if not ok or beeld is None:
+            # Eén gemist beeld is normaal; pas na een reeks de camera opnieuw openen.
+            self._gemist = getattr(self, "_gemist", 0) + 1
+            if self._gemist < 30:
+                time.sleep(0.05)
+                return Frame(None, None, self.toestand)
+            self._gemist = 0
             self._sluit_camera()
             self._camera_fout_t = time.monotonic() - CAMERA_OPNIEUW_S + 5
             return Frame(None, None, self.toestand)
 
+        self._gemist = 0
         nu = time.monotonic()
         punten = None
         if nu - self._vorige_verwerking >= self.min_interval:

@@ -109,6 +109,7 @@ details summary{cursor:pointer;font-weight:600;margin:6px 0}
         <select id="koffiesoort" style="width:auto"></select><button class="knop" id="koffie">+ Cafeïne</button>
       </div>
       <div class="knoppen" style="margin-top:8px"><button class="knop" id="dutje">Ik ga een dutje doen</button></div>
+      <div class="knoppen" style="margin-top:8px"><select id="dutjemin" style="width:auto" aria-label="Hoe lang lag je?">${""}</select><button class="knop" id="dutjeachteraf">Dutje gedaan</button></div>
       <div class="knoppen" style="margin-top:8px"><button class="knop blauw" id="pvt">Reactietest (3 min)</button></div>
     </section>
     <section class="kaart k12 grafiek" id="curve"></section>
@@ -285,6 +286,7 @@ function toonAgenda(d){
      <b>Vaste wektijd</b> <span class="klein">(leeg = laat Energie het plannen)</span>
      <input type="text" id="wektijd" placeholder="bijv. 07:30" value="${esc(i.wektijd||"")}">
      <b>Voorbereidingstijd voor je eerste afspraak (min)</b><input type="text" id="voorb" value="${i.voorbereiding_min}">
+     <label style="display:block;margin-top:8px"><input type="checkbox" id="allesvrij" ${i.alles_vrij?"checked":""}> Ik heb nu geen werk of studie (alle dagen vrij)</label>
      <label style="display:block;margin-top:8px"><input type="checkbox" id="herinner" ${i.herinneringen?"checked":""}> Herinneringen (licht, koffie, dimmen, bedtijd)</label>
      <button class="knop" id="instopslaan" style="margin-top:8px">Opslaan</button>
      <div class="klein" style="margin-top:10px">Slaapgegevens: ${esc(i.slaapbron||"nog niet gekozen (menu › Instellingen)")}</div>
@@ -298,6 +300,7 @@ function toonAgenda(d){
   $("#instopslaan").onclick=async()=>{await post("/api/instelling",{sleutel:"menubalk",waarde:$("#menubalk").value});
     await post("/api/instelling",{sleutel:"wektijd",waarde:$("#wektijd").value});
     await post("/api/instelling",{sleutel:"voorbereiding_min",waarde:$("#voorb").value});
+    await post("/api/instelling",{sleutel:"vrije_dagen",waarde:$("#allesvrij").checked?[0,1,2,3,4,5,6]:[5,6]});
     await post("/api/instelling",{sleutel:"herinneringen",waarde:$("#herinner").checked});};
 }
 
@@ -308,6 +311,8 @@ function knoppen(d){
   $("#koffiesoort").innerHTML=Object.entries(d.cafeine.soorten).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("");
   $("#koffie").onclick=()=>post("/api/cafeine",{soort:$("#koffiesoort").value});
   $("#dutje").onclick=()=>post("/api/dutje",{});
+  if(!$("#dutjemin").options.length) $("#dutjemin").innerHTML=[20,30,45,60,90,120].map(m=>`<option value="${m}" ${m===60?"selected":""}>${m} min gelegen</option>`).join("");
+  $("#dutjeachteraf").onclick=()=>post("/api/dutje/achteraf",{minuten:Number($("#dutjemin").value)});
   $("#pvt").onclick=()=>post("/api/pvt",{});
 }
 
