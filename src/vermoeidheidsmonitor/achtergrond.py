@@ -311,14 +311,37 @@ CAMERA_STATUS_TEKST = {0: "nog niet gevraagd", 1: "beperkt (beheerd)", 2: "gewei
 _CAMERA_FOUT_GEMELD: list = []
 
 
+def _av_capture_device():
+    """AVCaptureDevice rechtstreeks uit macOS laden.
+
+    Bewust niet via het pakket pyobjc-framework-AVFoundation: dat laadt ook CoreMedia, en
+    dat faalt op sommige Macs ('Library not loaded: libswiftCoreMedia.dylib'). Zo is
+    alleen pyobjc-core nodig (zit al bij de menubalk).
+    """
+    import objc  # type: ignore
+
+    objc.loadBundle("AVFoundation", {}, bundle_path="/System/Library/Frameworks/AVFoundation.framework")
+    try:
+        objc.registerMetaDataForSelector(
+            b"AVCaptureDevice",
+            b"requestAccessForMediaType:completionHandler:",
+            {"arguments": {3: {"callable": {"retval": {"type": b"v"},
+                                            "arguments": {0: {"type": b"^v"}, 1: {"type": b"Z"}}}}}},
+        )
+    except Exception:
+        pass
+    return objc.lookUpClass("AVCaptureDevice")
+
+
+AV_MEDIA_TYPE_VIDEO = "vide"  # waarde van AVMediaTypeVideo
+
+
 def _camera_status() -> Optional[int]:
     """0 = nog niet gevraagd, 1 = beperkt, 2 = geweigerd, 3 = toegestaan; None = onbekend."""
     if sys.platform != "darwin":
         return None
     try:
-        import AVFoundation  # type: ignore
-
-        return int(AVFoundation.AVCaptureDevice.authorizationStatusForMediaType_(AVFoundation.AVMediaTypeVideo))
+        return int(_av_capture_device().authorizationStatusForMediaType_(AV_MEDIA_TYPE_VIDEO))
     except Exception as e:
         if not _CAMERA_FOUT_GEMELD:
             _CAMERA_FOUT_GEMELD.append(1)
@@ -332,15 +355,15 @@ def _vraag_camera_toegang() -> None:
     print(f"Camera-toestemming bij start: {CAMERA_STATUS_TEKST.get(status, status)}")
     if status == 0:
         try:
-            import AVFoundation  # type: ignore
-
-            AVFoundation.AVCaptureDevice.requestAccessForMediaType_completionHandler_(
-                AVFoundation.AVMediaTypeVideo, lambda ok: print(f"Camera-toestemming gegeven: {bool(ok)}")
+            _av_capture_device().requestAccessForMediaType_completionHandler_(
+                AV_MEDIA_TYPE_VIDEO, lambda ok: print(f"Camera-toestemming gegeven: {bool(ok)}")
             )
         except Exception as e:
             print(f"Camera-toestemming vragen mislukt: {e}")
-    # OpenCV mag zelf niet om toestemming vragen (dat kan niet vanuit de meet-thread).
-    os.environ.setdefault("OPENCV_AVFOUNDATION_SKIP_AUTH", "1")
+    if status is not None:
+        # OpenCV mag dan zelf niet meer vragen (dat kan niet vanuit de meet-thread).
+        # Weten we de status niet, dan laten we OpenCV het wel proberen: liever een vraag te veel.
+        os.environ.setdefault("OPENCV_AVFOUNDATION_SKIP_AUTH", "1")
 
 
 def _menubalk(dienst: Dienst) -> bool:
@@ -394,7 +417,10 @@ def _menubalk(dienst: Dienst) -> bool:
             # (lege) titels zouden anders stilletjes wegvallen.
             self.r_nu = rumps.MenuItem("Bezig met starten…")
             self.r_fase = rumps.MenuItem("fase")
+            # Menuregels worden niet afgebroken: lange uitleg over meerdere regels verdelen.
             self.r_uitleg = rumps.MenuItem("uitleg")
+            self.r_uitleg2 = rumps.MenuItem("uitleg2")
+            self.r_uitleg3 = rumps.MenuItem("uitleg3")
             self.r_alert = rumps.MenuItem("alert")
             self.r_bed = rumps.MenuItem("bed")
             self.r_camera = rumps.MenuItem("Camera-toegang openen…", callback=self.camera_instellingen)
@@ -419,6 +445,8 @@ def _menubalk(dienst: Dienst) -> bool:
                 self.r_nu,
                 self.r_fase,
                 self.r_uitleg,
+                self.r_uitleg2,
+                self.r_uitleg3,
                 self.r_alert,
                 self.r_bed,
                 self.r_camera,
@@ -511,7 +539,13 @@ def _menubalk(dienst: Dienst) -> bool:
                 toon(self.r_fase, f"Na je bedtijd ({_tijd(s.get('bedtijd'))}): tijd om te slapen")
             else:
                 toon(self.r_fase, f"Fase: {s['fase']} tot {_tijd(s.get('fase_tot'))}" if s.get("fase") else "")
-            toon(self.r_uitleg, s.get("fase_uitleg") or "")
+            import textwrap
+
+            regels = textwrap.wrap(s.get("fase_uitleg") or "", 55)
+            if len(regels) > 3:
+                regels = regels[:2] + [textwrap.shorten(" ".join(regels[2:]), 55, placeholder="…")]
+            for item, regel in zip((self.r_uitleg, self.r_uitleg2, self.r_uitleg3), regels + ["", "", ""]):
+                toon(item, ("   " if item is not self.r_uitleg else "") + regel if regel else "")
             at = s.get("alert_tot")
             if at:
                 alert = f"Alert tot ~{_tijd(at[0])} (tussen {_tijd(at[1])} en {_tijd(at[2])})"

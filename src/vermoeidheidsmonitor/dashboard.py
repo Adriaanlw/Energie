@@ -62,7 +62,7 @@ def overzicht(planner, live: Optional[dict] = None) -> dict:
     n = analyse_nu(v, nu, (live or {}).get("correctie") or 0.0)
     eind = v.bedtijd + timedelta(hours=1)
     curve = []
-    t = v.wakker
+    t = v.wakker + timedelta(minutes=10)  # op het wekmoment zelf telt het model nog als slaap
     while t <= eind:
         curve.append({"t": _t(t), "kss": round(v.curve.kss_op(t), 2)})
         t += timedelta(minutes=10)
@@ -171,7 +171,21 @@ def overzicht(planner, live: Optional[dict] = None) -> dict:
             "slaapbron": inst.slaapbron,
         },
         "live": live or {},
+        "reactietest": _reactietest(),
     }
+
+
+def _reactietest() -> list[dict]:
+    from .pvt import alle_uitslagen
+
+    uit = []
+    for r in alle_uitslagen()[:20]:
+        try:
+            uit.append({"tijd": r["tijd"], "missers": int(r["missers"]), "valse_starts": int(r["valse_starts"] or 0),
+                        "mediaan_ms": float(r["mediaan_ms"]) if r.get("mediaan_ms") else None})
+        except (KeyError, ValueError):
+            continue
+    return uit
 
 
 def verwerk_actie(planner, pad: str, data: dict, acties: dict[str, Callable]) -> dict:
@@ -212,6 +226,11 @@ def verwerk_actie(planner, pad: str, data: dict, acties: dict[str, Callable]) ->
 
         cfg.wijzig(zet, planner.map)
         return {"ok": True, "tekst": f"Uitslag: {cat} (score {score} van 86)."}
+    if pad == "/api/reactietest/wis":
+        from .pvt import verwijder
+
+        n = verwijder(data.get("tijd"))
+        return {"ok": True, "tekst": f"{n} test{'s' if n != 1 else ''} verwijderd."}
     if pad == "/api/instelling":
         sleutel, waarde = data["sleutel"], data.get("waarde")
         if sleutel not in INSTELBAAR:

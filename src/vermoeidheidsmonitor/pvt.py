@@ -85,6 +85,35 @@ def lees_pvt(map_: Optional[Path] = None) -> list[tuple[datetime, dict]]:
     return uit
 
 
+def alle_uitslagen(map_: Optional[Path] = None) -> list[dict]:
+    """Alle tests, nieuwste eerst, zoals ze in pvt.csv staan."""
+    pad = pvt_pad(map_)
+    if not pad.exists():
+        return []
+    with open(pad, newline="", encoding="utf-8") as f:
+        rijen = [r for r in csv.DictReader(f) if r.get("tijd")]
+    return list(reversed(rijen))
+
+
+def verwijder(tijd: Optional[str], map_: Optional[Path] = None) -> int:
+    """Verwijder één test (op tijd) of, met tijd=None, allemaal. Geeft het aantal verwijderd."""
+    pad = pvt_pad(map_)
+    if not pad.exists():
+        return 0
+    with open(pad, newline="", encoding="utf-8") as f:
+        lezer = csv.DictReader(f)
+        velden = lezer.fieldnames or ["tijd"]
+        rijen = list(lezer)
+    blijft = [] if tijd is None else [r for r in rijen if r.get("tijd") != tijd]
+    tmp = pad.with_suffix(".tmp")
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=velden)
+        w.writeheader()
+        w.writerows(blijft)
+    tmp.replace(pad)
+    return len(rijen) - len(blijft)
+
+
 def voer_uit() -> Optional[dict]:
     """Toont de test in een venster. Geeft de uitslag, of None als hij werd afgebroken."""
     import tkinter as tk

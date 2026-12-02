@@ -67,7 +67,7 @@ def test_fasen_sluiten_aan_en_dekken_de_dag():
         assert a.van < a.tot
     namen = [f.naam for f in v.fasen]
     assert namen[0] == "slaapinertie"
-    assert "ochtendpiek" in namen and "middagdip" in namen and "tweede wind" in namen
+    assert "ochtendpiek" in namen and "middagdip" in namen and "tweede adem" in namen
 
 
 def test_hoe_lang_nog_met_bandbreedte():

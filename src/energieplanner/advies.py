@@ -175,7 +175,7 @@ def dagadvies(
             f"{inslaaptijd_min} minuten om in slaap te vallen, tot je wektijd van morgen). Ga niet véél eerder dan normaal naar bed: "
             "1-3 uur voor je gewone bedtijd houdt je klok je juist wakker en val je moeilijk in slaap. "
             "Slaapkamer koel (~18 °C), donker en stil.",
-            ZEKER + " (vaste tijden, tweede wind) / " + REDELIJK + " (temperatuur)",
+            ZEKER + " (vaste tijden, tweede adem) / " + REDELIJK + " (temperatuur)",
         )
     )
     return sorted(uit, key=lambda a: a.tijd or wek)

@@ -163,7 +163,7 @@ def opdracht_vandaag(ctx: Context, args, alleen_nu: bool = False) -> int:
     print()
     print(f"Wakker {v.wakker:%H:%M}" + (" (geschat)" if v.wektijd_geschat else "") + f"   bedtijd ~{v.bedtijd:%H:%M}")
     print(f"Ochtendpiek ~{_uu(v.piek)}   middagdip ~{_uu(v.dip)}   tweede piek ~{_uu(v.tweede_piek)}")
-    print(f"Tweede wind (moeilijk inslapen) {v.wmz[0]:%H:%M}-{v.wmz[1]:%H:%M}")
+    print(f"Tweede adem (moeilijk inslapen) {v.wmz[0]:%H:%M}-{v.wmz[1]:%H:%M}")
     print(f"Zekerheid van de voorspelling: ±{v.klok.onzekerheid_u * 60:.0f} min "
           f"({v.klok.nachten} nachten gemeten; je ritme wisselt ±{v.klok.onregelmatigheid_u * 60:.0f} min)")
     print(herstel_advies(schuld) + (f" ({nachten} nachten gemeten)" if nachten else ""))

@@ -138,6 +138,9 @@ def bouw_context(inst: cfg.Instellingen, map_: Path, vandaag: Optional[date] = N
         behoefte,
         inst.inslaaptijd_min,
         huidige_wektijd=klok.wakker if klok.nachten else None,
+        uiterlijk=gezonde_laatste_wektijd(
+            vandaag, PLAN_DAGEN, inst, gewone_werkdag_wektijd(episodes, tuple(inst.vrije_dagen))
+        ),
     )
     return Context(inst, map_, episodes, totalen, verpl, fout, ct, klok, behoefte, bron_tekst, plan)
 
@@ -171,6 +174,42 @@ def schat_slaapbehoefte(
 
         return max(7.0, min(9.0, median(duren))), f"geleerd uit {len(duren)} nachten in vrije periodes"
     return 8.0, "standaard (aanbeveling 7-9 uur; wordt geleerd in je vakanties)"
+
+
+# Hoe laat je op vrije dagen hooguit opstaat, ook als je klok later wil:
+LICHT_NA_ZONSOPGANG_U = 1.5  # wakker binnen ~1,5 uur na zonsopkomst: dan krijg je nog ochtendlicht
+VRIJ_NA_WERKDAG_U = 2.0  # sociale jetlag klein houden (Wittmann e.a. 2006; Roenneberg e.a. 2012)
+
+
+def gezonde_laatste_wektijd(
+    vandaag: date, dagen: int, inst, werk_wek: Optional[float]
+) -> dict[date, tuple[float, str]]:
+    """Per dag de laatste gezonde wektijd.
+
+    * Ochtendlicht is het sterkste signaal dat je klok op tijd houdt. Sta je ver na
+      zonsopkomst op (in de Groningse winter komt de zon pas rond 08:45 op en is het om
+      16:15 alweer donker), dan mis je het en schuift je klok steeds later.
+    * Een groot verschil tussen werk- en vrije dagen (sociale jetlag) geeft elke maandag
+      een kleine jetlag; houd het binnen ~2 uur.
+    """
+    from .zon import zon
+
+    uit: dict[date, tuple[float, str]] = {}
+    for i in range(dagen):
+        d = vandaag + timedelta(days=i)
+        kandidaten = []
+        z = zon(d, inst.breedte, inst.lengte, inst.tz)
+        if z.opkomst is not None:
+            op = z.opkomst.hour + z.opkomst.minute / 60
+            # Pas zinvol als daglicht schaars is: in de zomer is er na 10:00 nog licht genoeg.
+            kandidaten.append((max(op + LICHT_NA_ZONSOPGANG_U, 10.0),
+                               f"niet later: de zon komt om {z.opkomst:%H:%M} op en ochtendlicht houdt je klok op tijd"))
+        if werk_wek is not None:
+            kandidaten.append((werk_wek + VRIJ_NA_WERKDAG_U,
+                               "niet later: hooguit 2 uur na je werkdagen, anders voelt maandag als een jetlag"))
+        if kandidaten:
+            uit[d] = min(kandidaten)
+    return uit
 
 
 def gewone_werkdag_wektijd(episodes: list[Episode], vrije_dagen: tuple[int, ...]) -> Optional[float]:

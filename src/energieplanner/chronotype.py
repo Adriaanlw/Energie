@@ -317,7 +317,7 @@ def chronotype_samenvatting(
     regels = []
     if ct is not None:
         regels.append(f"Slaap (MCTQ): {ct.categorie_5}, midden van je slaap op vrije dagen {tijd_tekst(ct.msfsc)} "
-                      f"({ct.betrouwbaarheid}).")
+                      f"– {ct.betrouwbaarheid}.")
     else:
         regels.append("Slaap (MCTQ): nog niet te bepalen (er zijn vrije dagen zonder wekker nodig).")
     if vragenlijst and "score" in vragenlijst and vragenlijst.get("soort") == "meq":

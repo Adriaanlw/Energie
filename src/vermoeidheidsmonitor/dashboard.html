@@ -48,6 +48,7 @@ h2{font:600 13px/1 -apple-system,sans-serif;text-transform:uppercase;letter-spac
 .knoppen{display:flex;flex-wrap:wrap;gap:8px}
 button,select,input{font:inherit;color:inherit}
 .knop{border:0;background:var(--vlak);border-radius:12px;padding:9px 13px;cursor:pointer;font-weight:500;transition:transform 100ms ease-out}
+.klein-knop{padding:5px 10px;font-size:.85em}
 .knop:active,.kss button:active{transform:scale(.97)}
 .kss button{transition:transform 100ms ease-out}
 .knop:hover{filter:brightness(.96)}
@@ -76,6 +77,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .opties label{position:relative}
 .lijst details{width:100%}
 .lijst summary{list-style:none;display:flex;gap:12px;cursor:pointer}
+.lijst summary>div{min-width:0;overflow-wrap:anywhere}
+@media (max-width:480px){.smal-weg{display:none}}
 .lijst summary::-webkit-details-marker{display:none}
 .verborgen{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}.knop,.kss button{transition:none}
@@ -114,6 +117,7 @@ details summary{cursor:pointer;font-weight:600;margin:6px 0}
     <section class="kaart k4" id="slaap"></section>
     <section class="kaart k4" id="chrono"></section>
     <section class="kaart k4" id="persoonlijk"></section>
+    <section class="kaart k12" id="reactie"></section>
     <section class="kaart k12" id="agenda"></section>
   </div>
 </main>
@@ -122,7 +126,7 @@ details summary{cursor:pointer;font-weight:600;margin:6px 0}
 const KLEUR = {"alert":"var(--groen)","neutraal":"var(--geel)","slaperig":"var(--oranje)","zeer slaperig":"var(--rood)"};
 // Knoppen met donkere tekst: rood iets lichter (#ff453a) voor minstens 4,5:1 contrast.
 const KLEUR_KSS = k => k < 4.5 ? "var(--groen)" : k < 5.5 ? "var(--geel)" : k < 6.5 ? "var(--oranje)" : "#ff453a";
-const NAAM = {"tweede wind":"tweede wind","slaapinertie":"opstarten na slaap"};
+const NAAM = {"slaapinertie":"opstarten na slaap"};
 const $ = s => document.querySelector(s);
 const uu = iso => iso ? iso.slice(11,16) : "--:--";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -170,7 +174,7 @@ function toonCurve(d){
     uren+=`<text class="as" x="${xx}" y="${H-6}" text-anchor="middle">${new Date(t).toTimeString().slice(0,5)}</text><line x1="${xx}" x2="${xx}" y1="${T}" y2="${H-B}" stroke="var(--lijn)"/>`;}
   const nu=Date.now(), nuX=nu>=t0&&nu<=t1? L+(nu-t0)/(t1-t0)*(W-L-R) : null;
   const merk=(t,lab)=>t?`<circle cx="${x(t)}" cy="${y(c.reduce((a,p)=>Math.abs(Date.parse(p.t)-Date.parse(t))<Math.abs(Date.parse(a.t)-Date.parse(t))?p:a).kss)}" r="4" fill="var(--tekst)"/><text class="as" x="${x(t)}" y="${T+10}" text-anchor="middle">${lab}</text>`:"";
-  const kleuren={"opstarten na slaap":"#8e8e93","slaapinertie":"#8e8e93","opstarten":"#64d2ff","ochtendpiek":"#34c759","piek":"#34c759","na de piek":"#30b0c7","middagdip":"#ff9500","herstel":"#64d2ff","tweede piek":"#34c759","tweede wind":"#5856d6","avond":"#af52de","slaaptijd":"#3a3a3c"};
+  const kleuren={"opstarten na slaap":"#8e8e93","slaapinertie":"#8e8e93","opstarten":"#64d2ff","ochtendpiek":"#34c759","piek":"#34c759","na de piek":"#30b0c7","middagdip":"#ff9500","herstel":"#64d2ff","tweede piek":"#34c759","tweede adem":"#5856d6","avond":"#af52de","slaaptijd":"#3a3a3c"};
   const fasen=d.dag.fasen.filter(f=>Date.parse(f.van)<t1).map(f=>{const a=Math.max(Date.parse(f.van),t0),b=Math.min(Date.parse(f.tot),t1);
     return `<i title="${esc(f.naam)} ${uu(f.van)}–${uu(f.tot)}" style="flex:${Math.max(b-a,1)};background:${kleuren[f.naam]||"#8e8e93"}"></i>`;}).join("");
   const leg=[...new Set(d.dag.fasen.map(f=>f.naam))].map(n=>`<span><i class="stip" style="background:${kleuren[n]||"#8e8e93"}"></i> ${esc(NAAM[n]||n)}</span>`).join("");
@@ -180,7 +184,9 @@ function toonCurve(d){
    <p style="margin:-4px 0 8px;font-weight:600">${esc(samenvatting[0].toUpperCase()+samenvatting.slice(1))}.</p>
    <svg viewBox="0 0 ${W} ${H}" style="height:${H}px" role="img" aria-label="Energiecurve: ${esc(samenvatting)}. Fasen: ${esc(d.dag.fasen.map(f=>`${f.naam} ${uu(f.van)} tot ${uu(f.tot)}`).join("; "))}."><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
      <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1">${stops.replace(/stop-color/g,'stop-opacity=".22" stop-color')}</linearGradient></defs>
-     ${uren}<path d="${vlak}" fill="url(#g2)"/><path d="${pad}" fill="none" stroke="url(#g)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+     ${uren}<line x1="${L}" x2="${W-R}" y1="${y(5.5)}" y2="${y(5.5)}" stroke="var(--zacht)" stroke-dasharray="4 4" opacity=".6"/>
+     <text class="as" x="${W-R-2}" y="${y(5.5)-4}" text-anchor="end">↑ alert</text><text class="as" x="${W-R-2}" y="${y(5.5)+12}" text-anchor="end">↓ slaperig</text>
+     <path d="${vlak}" fill="url(#g2)"/><path d="${pad}" fill="none" stroke="url(#g)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
      ${merk(d.dag.piek,"piek")}${merk(d.dag.dip,"dip")}${merk(d.dag.tweede_piek,"2e piek")}
      ${nuX?`<line x1="${nuX}" x2="${nuX}" y1="${T}" y2="${H-B}" stroke="var(--blauw)" stroke-width="2"/><text class="as" x="${nuX+4}" y="${H-B-4}" fill="var(--blauw)">nu</text>`:""}
    </svg><div class="fasenbalk" aria-hidden="true">${fasen}</div><div class="legende" aria-hidden="true">${leg}</div>`;
@@ -222,6 +228,22 @@ function toonChrono(d){
   $("#rmeq").onsubmit=e=>{e.preventDefault(); const f=new FormData(e.target), ant=c.vragen.map((_,i)=>f.get("v"+i));
     if(ant.includes(null)) return melding("Beantwoord alle vragen (er mist er nog "+ant.filter(x=>x===null).length+").");
     post("/api/vragenlijst",{antwoorden:ant.map(Number), wekker_op_vrije_dagen: f.get("wekker")==="1"});};
+}
+
+function toonReactie(d){
+  const r=d.reactietest||[], dag=s=>new Date(s).toLocaleDateString("nl-NL",{weekday:"short",day:"numeric",month:"short"});
+  const beste=r.length?Math.min(...r.map(x=>x.missers)):null;
+  $("#reactie").innerHTML=`<h2>Reactietest</h2>${r.length?`
+   <div class="klein" style="margin-bottom:8px">Missers = reacties trager dan 0,355 s. Hoe minder, hoe scherper. Uitgerust haal je er meestal 0 tot 2;
+   vergelijk vooral met je eigen beste (${beste}).</div>
+   <table><tr><th style="text-align:left">Wanneer</th><th style="text-align:left">Missers</th><th style="text-align:left" class="smal-weg">Gem. reactie</th><th></th></tr>
+   ${r.map(x=>`<tr><td>${dag(x.tijd)} ${uu(x.tijd)}</td><td><b>${x.missers}</b>${x.valse_starts?` <span class="klein">(${x.valse_starts} te vroeg)</span>`:""}</td>
+     <td class="smal-weg">${x.mediaan_ms?Math.round(x.mediaan_ms)+" ms":"-"}</td>
+     <td style="text-align:right"><button class="knop klein-knop" data-wis="${esc(x.tijd)}" aria-label="Test van ${dag(x.tijd)} ${uu(x.tijd)} verwijderen">Verwijder</button></td></tr>`).join("")}</table>
+   <button class="knop" id="wisalles" style="margin-top:10px">Alle uitslagen verwijderen</button>`
+   :`<div class="klein">Nog geen tests gedaan. Druk op "Reactietest (3 min)" bovenaan. Doe hem bij voorkeur af en toe op verschillende momenten van de dag.</div>`}`;
+  document.querySelectorAll("[data-wis]").forEach(b=>b.onclick=()=>post("/api/reactietest/wis",{tijd:b.dataset.wis}));
+  const wa=$("#wisalles"); if(wa) wa.onclick=()=>{ if(confirm("Alle uitslagen van de reactietest verwijderen? Dit kan niet ongedaan worden.")) post("/api/reactietest/wis",{}); };
 }
 
 function toonPersoonlijk(d){
@@ -297,7 +319,7 @@ async function laad(){
   knoppen(data);
   $("#dutje").textContent = data.dutje_bezig ? `Ik ben wakker (dutje sinds ${uu(data.dutje_bezig)})` : "Ik ga een dutje doen";
   toonNu(data); toonCurve(data); toonAdvies(data); toonRitme(data); toonSlaap(data);
-  toonPersoonlijk(data);
+  toonPersoonlijk(data); toonReactie(data);
   // Niet verversen terwijl je iets invult of een uitklapblok open hebt.
   const bezig = el => el.contains(document.activeElement) || el.querySelector("details[open]");
   if (!bezig($("#chrono"))) toonChrono(data);

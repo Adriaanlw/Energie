@@ -62,7 +62,7 @@ niet in. Het bewijs daarvoor is zwak en wisselend; de planner noemt het alleen a
 | opstarten → ochtendpiek | eerste top van de voorspelde alertheid (±45 min) |
 | middagdip | dal na de ochtendpiek (±45 min) |
 | tweede piek | top na de dip |
-| tweede wind (*wake maintenance zone*) | 3 tot 1 uur voor je **gewone** inslaaptijd (dus aan je klok gekoppeld, niet aan een geplande bedtijd): je klok houdt je dan juist wakker, en in slaap vallen lukt slecht (Strogatz 1987; Lavie 1986) |
+| tweede adem (*wake maintenance zone*) | 3 tot 1 uur voor je **gewone** inslaaptijd (dus aan je klok gekoppeld, niet aan een geplande bedtijd): je klok houdt je dan juist wakker, en in slaap vallen lukt slecht (Strogatz 1987; Lavie 1986) |
 | avond | melatonine stijgt, slaapdruk wint |
 
 **Hoe lang nog?** Het moment waarop je KSS boven 5 komt (niet meer alert) of boven 7 (slaperig).

@@ -58,7 +58,7 @@ UITLEG = {
     "middagdip": "Natuurlijke dip. Routinewerk, overleg, wandelen, of een dutje als je wilt (10-20 min of ~90 min, uiterlijk 8 uur voor bedtijd).",
     "herstel": "Alertheid komt weer op.",
     "tweede piek": "Tweede goede periode, vaak prettig voor creatief of sociaal werk.",
-    "tweede wind": "Je 'tweede wind': je klok houdt je juist wakker, dus in slaap vallen lukt nu slecht. Ga niet te vroeg naar bed.",
+    "tweede adem": "Je 'tweede adem': je klok houdt je juist wakker, dus in slaap vallen lukt nu slecht. Ga niet te vroeg naar bed.",
     "avond": "Melatonine stijgt, slaapdruk wint. Licht dimmen, afbouwen.",
     "slaaptijd": "Je biologische nacht.",
 }
@@ -204,7 +204,7 @@ def voorspel_dag(
             grenzen.append(("herstel", dip + PIEK_MARGE, wmz[0]))
     elif piek:
         grenzen.append(("na de piek", piek + PIEK_MARGE, wmz[0]))
-    grenzen.append(("tweede wind", wmz[0], min(wmz[1], bedtijd)))
+    grenzen.append(("tweede adem", wmz[0], min(wmz[1], bedtijd)))
     grenzen.append(("avond", wmz[1], bedtijd))
     grenzen.append(("slaaptijd", bedtijd, tot))
 

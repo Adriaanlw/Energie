@@ -12,7 +12,7 @@ HET BOLLETJE IN DE MENUBALK
   De camera ziet vooral slaperigheid. Als je alert bent, ziet hij weinig, dan geldt de voorspelling.
 
 WAT JE IN HET MENU ZIET
-  - in welke fase van de dag je zit (ochtendpiek, middagdip, tweede piek, tweede wind, avond)
+  - in welke fase van de dag je zit (ochtendpiek, middagdip, tweede piek, tweede adem, avond)
   - tot wanneer je naar verwachting alert blijft
   - hoe laat het licht uit moet vanavond
 

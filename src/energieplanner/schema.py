@@ -53,8 +53,12 @@ def maak_wekplan(
     slaapbehoefte_u: float = 8.0,
     inslaaptijd_min: int = 15,
     huidige_wektijd: Optional[float] = None,
+    uiterlijk: Optional[dict[date, tuple[float, str]]] = None,
 ) -> list[PlanDag]:
+    """uiterlijk: per dag de laatste gezonde wektijd (en waarom), ook op vrije dagen."""
     datums = [start + timedelta(days=i) for i in range(dagen)]
+    uiterlijk = uiterlijk or {}
+    doel = [min(natuurlijk, uiterlijk[d][0]) if d in uiterlijk else natuurlijk for d in datums]
     nodig: list[Optional[float]] = []
     for d in datums:
         v = eerste_verplichting.get(d)
@@ -66,10 +70,10 @@ def maak_wekplan(
             nodig.append((v.start - middernacht).total_seconds() / 3600 - voorbereiding_min / 60)
 
     # Achteruit: op tijd beginnen met vervroegen voor een vroege verplichting.
-    plan = [natuurlijk] * len(datums)
+    plan = list(doel)
     volgende: Optional[float] = None
     for i in range(len(datums) - 1, -1, -1):
-        w = natuurlijk
+        w = doel[i]
         if nodig[i] is not None:
             w = min(w, nodig[i])
         if volgende is not None:
@@ -93,7 +97,9 @@ def maak_wekplan(
         v = eerste_verplichting.get(d)
         if bindend(i):
             reden = f"{v.titel} om {v.start:%H:%M}" if v.titel != "werkdag" else "werkdag (je gewone tijd)"
-        elif w < natuurlijk - 1e-6:
+        elif doel[i] < natuurlijk - 1e-6 and abs(w - doel[i]) < 1e-6:
+            reden = uiterlijk[d][1]
+        elif w < doel[i] - 1e-6:
             komend = next((j for j in range(i + 1, len(datums)) if bindend(j)), None)
             if komend is not None and all(plan[k] >= plan[k + 1] - 1e-6 for k in range(i, komend)):
                 vk = eerste_verplichting[datums[komend]]
