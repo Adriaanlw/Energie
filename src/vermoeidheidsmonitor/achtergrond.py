@@ -10,6 +10,7 @@
 Opdrachten:
     energie                   dienst starten
     energie status            waar sta je nu
+    energie camera            heeft Energie toestemming voor de camera? (met logboek)
     energie pauze [minuten]   camera vrijgeven (bijv. voor een videogesprek)
     energie hervat
     energie herkalibreer      'ik ben nu uitgerust': ogen opnieuw meten
@@ -163,13 +164,17 @@ class Dienst:
             "tijd": nu.isoformat(timespec="seconds"),
             "gepauzeerd": self.lus.camera_uit,
             "wacht_op_camera": _camera_status() == 0,
+            "camera_toestemming": _camera_status(),
             "fps": round(self.lus.fps, 1) if self.lus.fps else None,
             "rust": self.lus.rust,
             "camera_fout": self.lus.camera_fout,
             "monitor_status": t.status if t else None,
         }
         gemeten = self.lus.gemeten_kss()
-        if self.lus.camera_uit:
+        toestemming = _camera_status()
+        if toestemming in (0, 1, 2):
+            status["camera_tekst"] = "geen toestemming voor de camera"
+        elif self.lus.camera_uit:
             status["camera_tekst"] = "uit (gepauzeerd of scherm vergrendeld)"
         elif t is not None and t.status == "te donker":
             status["camera_tekst"] = "te donker om te meten"
@@ -299,6 +304,13 @@ class Dienst:
 
 
 # ---------------------------------------------------------------------------
+CAMERA_STATUS_TEKST = {0: "nog niet gevraagd", 1: "beperkt (beheerd)", 2: "geweigerd", 3: "toegestaan",
+                       None: "onbekend (kan het niet nagaan)"}
+
+
+_CAMERA_FOUT_GEMELD: list = []
+
+
 def _camera_status() -> Optional[int]:
     """0 = nog niet gevraagd, 1 = beperkt, 2 = geweigerd, 3 = toegestaan; None = onbekend."""
     if sys.platform != "darwin":
@@ -307,18 +319,26 @@ def _camera_status() -> Optional[int]:
         import AVFoundation  # type: ignore
 
         return int(AVFoundation.AVCaptureDevice.authorizationStatusForMediaType_(AVFoundation.AVMediaTypeVideo))
-    except Exception:
+    except Exception as e:
+        if not _CAMERA_FOUT_GEMELD:
+            _CAMERA_FOUT_GEMELD.append(1)
+            print(f"Camera-status niet op te vragen: {e}", file=sys.stderr)
         return None
 
 
 def _vraag_camera_toegang() -> None:
     """Vraag cameratoestemming op de hoofdthread (anders kan OpenCV er niet op wachten)."""
-    if _camera_status() == 0:
-        import AVFoundation  # type: ignore
+    status = _camera_status()
+    print(f"Camera-toestemming bij start: {CAMERA_STATUS_TEKST.get(status, status)}")
+    if status == 0:
+        try:
+            import AVFoundation  # type: ignore
 
-        AVFoundation.AVCaptureDevice.requestAccessForMediaType_completionHandler_(
-            AVFoundation.AVMediaTypeVideo, lambda ok: None
-        )
+            AVFoundation.AVCaptureDevice.requestAccessForMediaType_completionHandler_(
+                AVFoundation.AVMediaTypeVideo, lambda ok: print(f"Camera-toestemming gegeven: {bool(ok)}")
+            )
+        except Exception as e:
+            print(f"Camera-toestemming vragen mislukt: {e}")
     # OpenCV mag zelf niet om toestemming vragen (dat kan niet vanuit de meet-thread).
     os.environ.setdefault("OPENCV_AVFOUNDATION_SKIP_AUTH", "1")
 
@@ -476,7 +496,7 @@ def _menubalk(dienst: Dienst) -> bool:
             elif s.get("monitor_status") == "te donker" and s.get("bron") != "camera":
                 self.title = NIVEAU_STIP.get(s.get("niveau"), "○")
                 toon(self.r_nu, f"Te donker voor de camera; voorspeld: {s.get('niveau') or '-'}")
-            elif s.get("wacht_op_camera"):
+            elif s.get("wacht_op_camera") and s.get("kss") is None:
                 self.title = "○"
                 toon(self.r_nu, "Wacht op toestemming voor de camera…")
             elif s.get("kss") is not None:
@@ -502,8 +522,9 @@ def _menubalk(dienst: Dienst) -> bool:
             toon(self.r_alert, alert)
             toon(self.r_bed, f"Lichten uit vanavond ~{_tijd(s.get('bedtijd'))}"
                  if s.get("bedtijd") and not s.get("slaapt_volgens_planning") else "")
-            geweigerd = _camera_status() == 2
-            toon(self.r_camera, "Camera-toegang openen…" if geweigerd else "")
+            cam_status = _camera_status()
+            geweigerd = cam_status in (0, 1, 2)
+            toon(self.r_camera, "⚠️ Camera toestaan…" if geweigerd else "")
             if s.get("camera_fout") and not geweigerd and s.get("kss") is None:
                 toon(self.r_nu, "Camera niet beschikbaar (laptop dicht of in gebruik?)")
             inst = dienst.planner.inst if dienst.planner else None
@@ -575,6 +596,18 @@ def _menubalk(dienst: Dienst) -> bool:
             cfg.wijzig(lambda i: setattr(i, "herinneringen", not i.herinneringen), planner_map())
 
         def camera_instellingen(self, _):
+            if _camera_status() == 0:
+                # Nog nooit gevraagd: nu vragen (dit is de hoofdthread, dus macOS toont de vraag).
+                _vraag_camera_toegang()
+                return
+            rumps.alert(
+                "Camera toestaan",
+                "Energie mag de camera nog niet gebruiken.\n\n"
+                "Zo zet je het aan:\n"
+                "1. Klik op OK; Systeeminstellingen opent bij 'Camera'.\n"
+                "2. Zet het schakelaartje bij 'Energie' aan.\n"
+                "3. Kies 'Stop en open opnieuw' als dat gevraagd wordt.",
+            )
             subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"])
 
         def overzicht(self, _):
@@ -821,6 +854,22 @@ def main(argv: Optional[list[str]] = None) -> int:
         return dashboard_main()
     if opdracht == "autostart":
         return autostart(len(argv) < 2 or argv[1].lower() in ("aan", "on"))
+    if opdracht == "camera":
+        print(f"Camera-toestemming voor dit programma: {CAMERA_STATUS_TEKST.get(_camera_status(), '?')}")
+        antwoord = stuur("status")
+        if antwoord is None:
+            print("De dienst draait niet.")
+        else:
+            print(f"Toestemming van de dienst (Energie): "
+                  f"{CAMERA_STATUS_TEKST.get(antwoord.get('camera_toestemming'), '?')}")
+            print(f"Camera: {antwoord.get('camera_tekst') or '-'}; beelden per seconde: {antwoord.get('fps') or '-'}; "
+                  f"fout: {antwoord.get('camera_fout') or '-'}")
+        log = data_map() / "achtergrond.log"
+        if log.exists():
+            regels = [r for r in log.read_text(encoding="utf-8", errors="replace").splitlines() if r.strip()]
+            print("\nLaatste regels uit het logboek:")
+            print("\n".join(regels[-15:]))
+        return 0
     if opdracht in ("status", "pauze", "hervat", "herkalibreer", "stop"):
         antwoord = stuur(" ".join(argv))
         if antwoord is None:
